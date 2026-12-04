@@ -22,7 +22,9 @@ abstract class IxException protected constructor(
         try {
             val pos = node.position!!
             var line = pos.line - 2
-            if (line < 0) line = 0
+            if (line < 0) {
+                line = 0
+            }
             val limit = 3
 
             val lines = Files.lines(file.toPath())
@@ -38,8 +40,9 @@ abstract class IxException protected constructor(
                         val paddedLineNumber: String = leftPad("$lineNumber:", padding)
                         var s: String? = "$BLUE_START$paddedLineNumber$RESET "
                         s += selection[i]
-                        if (i + startLine + 1 == pos.line)
+                        if (i + startLine + 1 == pos.line) {
                             s += "\n" + RED_START + "^".repeat(pos.col + padding) + RESET
+                        }
                         return@mapToObj s
                     } else {
                         return@mapToObj (i + startLine + 1).toString() + "|"
@@ -86,7 +89,9 @@ abstract class IxException protected constructor(
         @Throws(CompilerError::class)
         fun killIfErrors(ixApi: IxApi, message: String?) {
             if (!ixApi.errorData!!.isEmpty()) {
-                ixApi.errorData.forEach(Consumer { e: Data? -> println(e!!.message) })
+                ixApi.errorData.forEach(Consumer { e: Data? ->
+                    println(e!!.message)
+                })
                 throw CompilerError(message, ixApi.errorData)
             }
         }

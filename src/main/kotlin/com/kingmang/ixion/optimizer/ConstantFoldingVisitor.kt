@@ -77,12 +77,12 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
             BuiltInType.FLOAT -> TokenType.FLOAT
             BuiltInType.DOUBLE -> TokenType.DOUBLE
             else -> if (left.type == TokenType.DOUBLE || right.type == TokenType.DOUBLE) {
-            TokenType.DOUBLE
-        } else if (left.type == TokenType.FLOAT || right.type == TokenType.FLOAT) {
-            TokenType.FLOAT
-        } else {
-            TokenType.INT
-        }
+                TokenType.DOUBLE
+            } else if (left.type == TokenType.FLOAT || right.type == TokenType.FLOAT) {
+                TokenType.FLOAT
+            } else {
+                TokenType.INT
+            }
         }
 
         val l = left.source.toDouble()
@@ -93,7 +93,9 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
             TokenType.SUB -> numericLiteral(original, resultType, l - r)
             TokenType.MUL -> numericLiteral(original, resultType, l * r)
             TokenType.DIV -> {
-                if (r == 0.0) null else {
+                if (r == 0.0) {
+                    null
+                } else {
                     if (resultType == TokenType.INT) {
                         makeLiteral(original, TokenType.INT, (left.source.toInt() / right.source.toInt()).toString(), BuiltInType.INT)
                     } else {
@@ -102,7 +104,9 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
                 }
             }
             TokenType.MOD -> {
-                if (r == 0.0) null else {
+                if (r == 0.0) {
+                    null
+                } else {
                     if (resultType == TokenType.INT) {
                         makeLiteral(original, TokenType.INT, (left.source.toInt() % right.source.toInt()).toString(), BuiltInType.INT)
                     } else {

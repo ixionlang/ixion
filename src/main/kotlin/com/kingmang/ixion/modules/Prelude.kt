@@ -71,7 +71,9 @@ object Prelude {
 
     @JvmStatic
     fun updated(values: IxListWrapper, index: Int, value: Any?): AdtValue {
-        if (index < 0 || index >= values.size()) return option(values.name + "[]", false)
+        if (index < 0 || index >= values.size()) {
+            return option(values.name + "[]", false)
+        }
         val result = values.toMutableList()
         result[index] = value
         return option(values.name + "[]", true, IxListWrapper(result, values.name))
@@ -80,21 +82,29 @@ object Prelude {
     @JvmStatic
     fun map(values: IxListWrapper, transform: IxFunction1<Any?, Any?>, types: Array<String>): IxListWrapper {
         val result = ArrayList<Any?>(values.size())
-        for (value in values) result.add(transform.apply(value))
+        for (value in values) {
+            result.add(transform.apply(value))
+        }
         return IxListWrapper(result, types[1])
     }
 
     @JvmStatic
     fun filter(values: IxListWrapper, predicate: IxFunction1<Any?, Boolean>): IxListWrapper {
         val result = ArrayList<Any?>()
-        for (value in values) if (predicate.apply(value) == true) result.add(value)
+        for (value in values) {
+            if (predicate.apply(value) == true) {
+                result.add(value)
+            }
+        }
         return IxListWrapper(result, values.name)
     }
 
     @JvmStatic
     fun fold(values: IxListWrapper, initial: Any?, transform: IxFunction2<Any?, Any?, Any?>): Any? {
         var accumulator = initial
-        for (value in values) accumulator = transform.apply(accumulator, value)
+        for (value in values) {
+            accumulator = transform.apply(accumulator, value)
+        }
         return accumulator
     }
 

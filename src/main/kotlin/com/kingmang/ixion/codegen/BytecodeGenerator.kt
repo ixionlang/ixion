@@ -86,7 +86,9 @@ class BytecodeGenerator {
                 }
 
                 val recipe = st.name + "[" + st.parameters.stream()
-                    .map { it!!.first + "=\u0001" }
+                    .map {
+                        it!!.first + "=\u0001"
+                    }
                     .collect(Collectors.joining(", ")) + "]"
 
                 ga.invokeDynamic(

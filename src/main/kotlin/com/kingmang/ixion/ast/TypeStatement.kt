@@ -31,4 +31,6 @@ open class TypeStatement(
         }
     }
 }
-enum class TypeForm { NAME, LIST, TUPLE, FUNCTION }
+enum class TypeForm {
+    NAME, LIST, TUPLE, FUNCTION
+}

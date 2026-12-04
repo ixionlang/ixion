@@ -50,14 +50,18 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
     }
 
     override fun visitTuple(expression: TupleExpression): Optional<IxType> {
-        expression.elements.forEach { it.accept(this) }
+        expression.elements.forEach {
+            it.accept(this)
+        }
         return Optional.empty()
     }
 
     override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<IxType> = Optional.empty()
     override fun visitUpdate(expression: UpdateExpression): Optional<IxType> {
         expression.base.accept(this)
-        expression.fields.forEach { it.second.accept(this) }
+        expression.fields.forEach {
+            it.second.accept(this)
+        }
         return Optional.empty()
     }
 
@@ -76,7 +80,9 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         val previous = currentContext
         for (branch in expression.branches) {
             branch.context.parent = previous
-            for (binding in branch.pattern.bindings()) branch.context.addVariable(binding.source, UnknownType())
+            for (binding in branch.pattern.bindings()) {
+                branch.context.addVariable(binding.source, UnknownType())
+            }
             currentContext = branch.context
             branch.guard?.accept(this)
             branch.body.block.accept(this)
@@ -159,14 +165,20 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
      */
     override fun visitBlockStmt(statement: BlockStatement): Optional<IxType> {
         val previous = currentContext
-        if (statement.context !== previous) statement.context.parent = previous
+        if (statement.context !== previous) {
+            statement.context.parent = previous
+        }
         currentContext = statement.context
         try {
             var returned = false
             for (stmt in statement.statements.filterNotNull()) {
-                if (returned) UnreachableException().send(ixApi, file, stmt)
+                if (returned) {
+                    UnreachableException().send(ixApi, file, stmt)
+                }
                 stmt.accept(this)
-                if (stmt is ReturnStatement) returned = true
+                if (stmt is ReturnStatement) {
+                    returned = true
+                }
             }
         } finally {
             currentContext = previous
@@ -275,7 +287,9 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         function.generics.forEachIndexed { index, name ->
             child.addType(name, GenericType(name, function.declarationId, index))
         }
-        for ((name, type) in function.parameters) child.addVariableOrError(ixApi, name, type, file, statement)
+        for ((name, type) in function.parameters) {
+            child.addVariableOrError(ixApi, name, type, file, statement)
+        }
         currentContext = child
         statement.body.accept(this)
         currentContext = rootContext
@@ -422,7 +436,9 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         val parameters = ArrayList<Pair<String, IxType>>()
         for (param in expression.parameters) {
             val resolved = if (param.type != null) {
-                param.type.accept(this).orElseGet(Supplier { UnknownType() })
+                param.type.accept(this).orElseGet(Supplier {
+                    UnknownType()
+                })
             } else {
                 UnknownType()
             }
@@ -430,7 +446,9 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
             childEnvironment.addVariable(param.name.source, resolved)
         }
 
-        val resolvedReturnType = expression.returnType.accept(this).orElseGet(Supplier { UnknownType() })
+        val resolvedReturnType = expression.returnType.accept(this).orElseGet(Supplier {
+            UnknownType()
+        })
         val lambdaType = LambdaType(
             parameters,
             resolvedReturnType,
@@ -479,7 +497,9 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         return Optional.of(
             com.kingmang.ixion.typechecker.TypeSyntax.resolve(
                 statement,
-                { name, _ -> currentContext!!.getType(name) ?: UnknownType(name) }, {})
+                { name, _ ->
+                    currentContext!!.getType(name) ?: UnknownType(name)
+                }, {})
         )
     }
 
@@ -491,7 +511,9 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
     override fun visitUnionType(statement: UnionTypeStatement): Optional<IxType> {
         val union = UnionType.of(
             statement.types.stream()
-                .map<IxType?> { type: TypeStatement? -> type!!.accept(this).orElseThrow() }
+                .map<IxType?> { type: TypeStatement? ->
+                    type!!.accept(this).orElseThrow()
+                }
                 .collect(Collectors.toSet())
         )
         return Optional.of(union)
@@ -508,10 +530,14 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
             FeatureException().send(ixApi, file, statement, "mutation.module_var: use let without mut at module scope")
         }
         val t: Optional<IxType> = statement.expression.accept(this)
-        val exprType: IxType = t.orElseGet(Supplier { UnknownType() })
+        val exprType: IxType = t.orElseGet(Supplier {
+            UnknownType()
+        })
 
         val type: IxType = if (statement.type.isPresent) {
-            statement.type.get().accept(this).orElseGet(Supplier { UnknownType() })
+            statement.type.get().accept(this).orElseGet(Supplier {
+                UnknownType()
+            })
         } else {
             exprType
         }

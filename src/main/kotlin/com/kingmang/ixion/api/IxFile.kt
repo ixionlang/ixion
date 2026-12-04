@@ -12,26 +12,18 @@ import java.nio.file.Path
 import java.util.function.Function
 
 class IxFile(projectRoot: String, relativePath: String, name: String?) {
-    @JvmField
     val file: File
-    @JvmField
     val statements: MutableList<Statement>
-    @JvmField
     val exports: LinkedMap<String?, IxType?> = LinkedMap<String?, IxType?>()
     val exportedFunctions: MutableMap<String, List<com.kingmang.ixion.runtime.DefType>> = linkedMapOf()
     val exportedTypes: MutableMap<String, IxType> = linkedMapOf()
-    @JvmField
     val rootContext: Context = Context()
-    @JvmField
     val projectRoot: String = FilenameUtils.separatorsToUnix(projectRoot)
 
-    @JvmField
     val relativePath: String = FilenameUtils.separatorsToUnix(relativePath)
 
-    @JvmField
     val name: String? = FilenameUtils.removeExtension(FilenameUtils.removeExtension(name))
 
-    @JvmField
     val imports: LinkedMap<String?, IxFile?> = LinkedMap<String?, IxFile?>()
 
     init {
@@ -47,8 +39,9 @@ class IxFile(projectRoot: String, relativePath: String, name: String?) {
 
     fun <R> acceptVisitor(visitor: Visitor<out R>): MutableList<R> {
         val results: MutableList<R> = ArrayList()
-        for (s in this.statements)
+        for (s in this.statements) {
             results.add(s.accept(visitor))
+        }
         return results
     }
 

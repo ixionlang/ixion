@@ -11,9 +11,19 @@ class PatternCoverage {
         types: List<IxType>,
         depth: Int = 0
     ): List<String>? {
-        if (++steps > 20000 || depth > 256) throw IllegalStateException("match.analysis_limit: add a covering branch")
-        if (vector.isEmpty()) return if (rows.isEmpty()) emptyList() else null
-        if (rows.any { row -> row.all { it.constructor == null } }) return null
+        if (++steps > 20000 || depth > 256) {
+            throw IllegalStateException("match.analysis_limit: add a covering branch")
+        }
+        if (vector.isEmpty()) {
+            return if (rows.isEmpty()) emptyList() else null
+        }
+        if (rows.any { row ->
+            row.all {
+                it.constructor == null
+            }
+        }) {
+            return null
+        }
         val head = vector.first()
         val tail = vector.drop(1)
         val remaining = types.drop(1)
@@ -21,7 +31,9 @@ class PatternCoverage {
         fun specialize(c: CoverConstructor): List<List<CoverPattern>> = rows.mapNotNull { row ->
             val first = row.first()
             when {
-                first.constructor == null -> List(c.fields.size) { CoverPattern() } + row.drop(1)
+                first.constructor == null -> List(c.fields.size) {
+                    CoverPattern()
+                } + row.drop(1)
                 first.constructor.key == c.key -> first.fields + row.drop(1)
                 else -> null
             }
@@ -33,20 +45,42 @@ class PatternCoverage {
             val rendered = if (args.isEmpty()) c.label else c.label + args.joinToString(", ", "(", ")")
             return listOf(rendered) + result.drop(c.fields.size)
         }
-        if (ctor != null) return descend(ctor, head.fields)
+        if (ctor != null) {
+            return descend(ctor, head.fields)
+        }
         val universe = PatternChecker.universe(types.first())
-        val present = rows.mapNotNull { it.first().constructor?.key }.toSet()
-        if (universe != null && universe.all { it.key in present }) {
-            for (candidate in universe) descend(
-                candidate,
-                List(candidate.fields.size) { CoverPattern() })?.let { return it }
+        val present = rows.mapNotNull {
+            it.first().constructor?.key
+        }.toSet()
+        if (universe != null && universe.all {
+            it.key in present
+        }) {
+            for (candidate in universe) {
+                descend(
+                    candidate,
+                    List(candidate.fields.size) {
+                        CoverPattern()
+                    })?.let {
+                        return it
+                    }
+            }
             return null
         }
-        val defaults = rows.filter { it.first().constructor == null }.map { it.drop(1) }
+        val defaults = rows.filter {
+            it.first().constructor == null
+        }.map {
+            it.drop(1)
+        }
         val result = witness(defaults, tail, remaining, depth + 1) ?: return null
-        val missing = universe?.firstOrNull { it.key !in present }
+        val missing = universe?.firstOrNull {
+            it.key !in present
+        }
         val sample =
-            missing?.let { it.label + if (it.fields.isEmpty()) "" else it.fields.joinToString(", ", "(", ")") { "_" } }
+            missing?.let {
+                it.label + if (it.fields.isEmpty()) "" else it.fields.joinToString(", ", "(", ")") {
+                    "_"
+                }
+            }
                 ?: "_"
         return listOf(sample) + result
     }

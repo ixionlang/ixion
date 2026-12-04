@@ -3,6 +3,7 @@ package com.kingmang.ixion.modules
 import com.kingmang.ixion.runtime.AdtValue
 import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.TupleValue
+import com.kingmang.ixion.runtime.fieldAs
 import com.kingmang.ixion.runtime.UnitValue
 import com.kingmang.ixion.runtime.ixfunction.IxFunction1
 import com.kingmang.ixion.typechecker.TypeTags
@@ -35,7 +36,9 @@ object HttpServerModule {
     ): AdtValue {
         if (host.isBlank() || port !in 0..65535 || maxBodyBytes < 0 || maxBodyBytes == Int.MAX_VALUE ||
             workers <= 0 || queueCapacity <= 0 || shutdownSeconds < 0
-        ) return failure("Invalid server configuration")
+        ) {
+            return failure("Invalid server configuration")
+        }
 
         var server: HttpServer? = null
         var executor: ThreadPoolExecutor? = null
@@ -59,8 +62,12 @@ object HttpServerModule {
                 ThreadPoolExecutor.CallerRunsPolicy()
             )
             server.executor = executor
-            server.createContext("/") { exchange -> handle(exchange, maxBodyBytes, handler) }
-            shutdownHook = Thread({ stop() }, "ixion-http-shutdown")
+            server.createContext("/") { exchange ->
+                handle(exchange, maxBodyBytes, handler)
+            }
+            shutdownHook = Thread({
+                stop()
+            }, "ixion-http-shutdown")
             Runtime.getRuntime().addShutdownHook(shutdownHook)
             server.start()
             finished.await()
@@ -77,7 +84,11 @@ object HttpServerModule {
         } finally {
             stop()
             shutdownHook?.let {
-                try { Runtime.getRuntime().removeShutdownHook(it) } catch (_: IllegalStateException) { /* JVM shutdown */ }
+                try {
+                    Runtime.getRuntime().removeShutdownHook(it)
+                } catch (_: IllegalStateException) {
+                    /* JVM shutdown */
+                }
             }
         }
     }
@@ -90,9 +101,13 @@ object HttpServerModule {
         exchange.use {
             val response = try {
                 val declaredLength = exchange.requestHeaders.getFirst("Content-Length")?.toLongOrNull()
-                if (declaredLength != null && declaredLength > maxBodyBytes) throw BadRequest(413, "Payload Too Large")
+                if (declaredLength != null && declaredLength > maxBodyBytes) {
+                    throw BadRequest(413, "Payload Too Large")
+                }
                 val bytes = exchange.requestBody.readNBytes(maxBodyBytes + 1)
-                if (bytes.size > maxBodyBytes) throw BadRequest(413, "Payload Too Large")
+                if (bytes.size > maxBodyBytes) {
+                    throw BadRequest(413, "Payload Too Large")
+                }
                 val body = try {
                     UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                         .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString()
@@ -100,11 +115,17 @@ object HttpServerModule {
                     throw BadRequest(400, "Invalid UTF-8 body")
                 }
                 val query = parseQuery(exchange.requestURI.rawQuery)
-                val headers = exchange.requestHeaders.flatMap { (name, values) -> values.map { name to it } }
+                val headers = exchange.requestHeaders.flatMap { (name, values) ->
+                    values.map {
+                        name to it
+                    }
+                }
                 val request = TupleValue(requestTag, arrayOf(
                     exchange.requestMethod, exchange.requestURI.path, pairs(query), pairs(headers), body
                 ))
-                validateResponse(requireNotNull(handler.apply(request)) { "Handler returned null" })
+                validateResponse(requireNotNull(handler.apply(request)) {
+                    "Handler returned null"
+                })
             } catch (error: BadRequest) {
                 Response(error.status, listOf("Content-Type" to "text/plain; charset=UTF-8"), error.message!!)
             } catch (_: IOException) {
@@ -124,39 +145,59 @@ object HttpServerModule {
     private data class Response(val status: Int, val headers: List<Pair<String, String>>, val body: String)
 
     private fun validateResponse(value: TupleValue): Response {
-        val status = value.ixField(0) as Int
-        require(status in 200..599) { "Response status must be between 200 and 599" }
-        val headers = (value.ixField(1) as IxListWrapper).map {
+        val status = value.fieldAs<Int>(0)
+        require(status in 200..599) {
+            "Response status must be between 200 and 599"
+        }
+        val headers = value.fieldAs<IxListWrapper>(1).map {
             val pair = it as TupleValue
-            val name = pair.ixField(0) as String
-            val content = pair.ixField(1) as String
-            require(headerName.matches(name)) { "Invalid response header name" }
-            require(content.none { c -> c == '\r' || c == '\n' || c == '\u007f' || (c < ' ' && c != '\t') }) {
+            val name = pair.fieldAs<String>(0)
+            val content = pair.fieldAs<String>(1)
+            require(headerName.matches(name)) {
+                "Invalid response header name"
+            }
+            require(content.none { c ->
+                c == '\r' || c == '\n' || c == '\u007f' || (c < ' ' && c != '\t')
+            }) {
                 "Invalid response header value"
             }
-            require(name.lowercase(java.util.Locale.ROOT) !in managedHeaders) { "Transport-managed response header: $name" }
+            require(name.lowercase(java.util.Locale.ROOT) !in managedHeaders) {
+                "Transport-managed response header: $name"
+            }
             name to content
         }
-        return Response(status, headers, value.ixField(2) as String)
+        return Response(status, headers, value.fieldAs<String>(2))
     }
 
     private fun write(exchange: HttpExchange, response: Response) {
-        response.headers.forEach { (name, value) -> exchange.responseHeaders.add(name, value) }
+        response.headers.forEach { (name, value) ->
+            exchange.responseHeaders.add(name, value)
+        }
         val bytes = response.body.toByteArray(UTF_8)
         val head = exchange.requestMethod == "HEAD"
         val noBody = response.status == 204 || response.status == 205 || response.status == 304
-        if (head && !noBody) exchange.responseHeaders.set("Content-Length", bytes.size.toString())
-        if (response.status == 205) exchange.responseHeaders.set("Content-Length", "0")
+        if (head && !noBody) {
+            exchange.responseHeaders.set("Content-Length", bytes.size.toString())
+        }
+        if (response.status == 205) {
+            exchange.responseHeaders.set("Content-Length", "0")
+        }
         exchange.sendResponseHeaders(response.status, if (head || noBody || bytes.isEmpty()) -1 else bytes.size.toLong())
-        if (!head && !noBody && bytes.isNotEmpty()) exchange.responseBody.write(bytes)
+        if (!head && !noBody && bytes.isNotEmpty()) {
+            exchange.responseBody.write(bytes)
+        }
     }
 
     private fun pairs(values: List<Pair<String, String>>) = IxListWrapper(
-        values.map { TupleValue(pairTag, arrayOf(it.first, it.second)) }, pairTag
+        values.map {
+            TupleValue(pairTag, arrayOf(it.first, it.second))
+        }, pairTag
     )
 
     private fun parseQuery(raw: String?): List<Pair<String, String>> {
-        if (raw.isNullOrEmpty()) return emptyList()
+        if (raw.isNullOrEmpty()) {
+            return emptyList()
+        }
         return try {
             raw.split('&').map { entry ->
                 URLDecoder.decode(entry.substringBefore('='), UTF_8) to

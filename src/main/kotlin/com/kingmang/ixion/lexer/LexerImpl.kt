@@ -145,7 +145,9 @@ class LexerImpl(file: File) : Lexer {
     private fun advance(): Char {
         try {
             val charCode = reader.read()
-            if (charCode == -1) return '\u0000'
+            if (charCode == -1) {
+                return '\u0000'
+            }
 
             if (charCode == '\n'.code) {
                 line++
@@ -311,7 +313,9 @@ class LexerImpl(file: File) : Lexer {
     private fun peek(): Char {
         try {
             val charCode = reader.read()
-            if (charCode == -1) return '\u0000'
+            if (charCode == -1) {
+                return '\u0000'
+            }
 
             reader.unread(charCode)
             return charCode.toChar()
@@ -326,7 +330,9 @@ class LexerImpl(file: File) : Lexer {
             val firstChar = reader.read()
             val secondChar = reader.read()
 
-            if (secondChar == -1) return '\u0000'
+            if (secondChar == -1) {
+                return '\u0000'
+            }
 
             reader.unread(secondChar)
             reader.unread(firstChar)

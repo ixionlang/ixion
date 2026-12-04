@@ -47,6 +47,12 @@ abstract class AstRewriteVisitor : Visitor<Node> {
         return transformExpression(expression.accept(this) as Expression)
     }
 
+    private fun rewriteBlock(block: BlockStatement): BlockStatement =
+        rewriteStatement(block) as BlockStatement
+
+    private fun rewriteIdentifier(identifier: IdentifierExpression): IdentifierExpression =
+        rewriteExpression(identifier) as IdentifierExpression
+
     /** Applies a local optimization to a node whose supported children have already been rewritten. */
     protected open fun transformExpression(expression: Expression): Expression = expression
 
@@ -84,7 +90,7 @@ abstract class AstRewriteVisitor : Visitor<Node> {
             statement.position,
             statement.name,
             rewriteExpression(statement.expression),
-            rewriteStatement(statement.block) as BlockStatement
+            rewriteBlock(statement.block)
         )
     }
 
@@ -95,9 +101,11 @@ abstract class AstRewriteVisitor : Visitor<Node> {
             statement.name,
             statement.parameters,
             statement.returnType,
-            if (statement.body == null) null else rewriteStatement(statement.body) as BlockStatement,
+            statement.body?.let(::rewriteBlock),
             statement.generics
-        ).also { it.functionType = statement.functionType }
+        ).also {
+            it.functionType = statement.functionType
+        }
     }
 
     /** Rewrites the condition and both branches without changing their evaluation order. */
@@ -105,7 +113,7 @@ abstract class AstRewriteVisitor : Visitor<Node> {
         return IfStatement(
             statement.position,
             rewriteExpression(statement.condition),
-            rewriteStatement(statement.trueBlock) as BlockStatement,
+            rewriteBlock(statement.trueBlock),
             if (statement.falseStatement == null) null else rewriteStatement(statement.falseStatement)
         )
     }
@@ -149,7 +157,7 @@ abstract class AstRewriteVisitor : Visitor<Node> {
         return WhileStatement(
             statement.position,
             rewriteExpression(statement.condition),
-            rewriteStatement(statement.block) as BlockStatement
+            rewriteBlock(statement.block)
         )
     }
 
@@ -179,7 +187,9 @@ abstract class AstRewriteVisitor : Visitor<Node> {
     /** Rewrites the callee and arguments while preserving foreign-call and specialization metadata. */
     override fun visitCall(expression: CallExpression): Expression {
         val item = rewriteExpression(expression.item)
-        val args = expression.arguments.mapTo(mutableListOf()) { rewriteExpression(it) }
+        val args = expression.arguments.mapTo(mutableListOf()) {
+            rewriteExpression(it)
+        }
         val rewritten = CallExpression(expression.position, item, args)
         rewritten.foreign = expression.foreign
         rewritten.realType = expression.realType
@@ -221,7 +231,9 @@ abstract class AstRewriteVisitor : Visitor<Node> {
     override fun visitLiteralList(expression: LiteralListExpression): Expression {
         val rewritten = LiteralListExpression(
             expression.position,
-            expression.entries.mapTo(mutableListOf()) { rewriteExpression(it) }
+            expression.entries.mapTo(mutableListOf()) {
+                rewriteExpression(it)
+            }
         )
         rewritten.realType = expression.realType
         return rewritten
@@ -231,7 +243,7 @@ abstract class AstRewriteVisitor : Visitor<Node> {
     override fun visitModuleAccess(expression: ModuleAccessExpression): Expression {
         val rewritten = ModuleAccessExpression(
             expression.position,
-            rewriteExpression(expression.identifier) as IdentifierExpression,
+            rewriteIdentifier(expression.identifier),
             rewriteExpression(expression.foreign)
         )
         rewritten.realType = expression.realType
@@ -278,7 +290,7 @@ abstract class AstRewriteVisitor : Visitor<Node> {
         val rewritten = EnumAccessExpression(
             expression.position,
             rewriteExpression(expression.enumType),
-            rewriteExpression(expression.enumValue) as IdentifierExpression
+            rewriteIdentifier(expression.enumValue)
         )
         rewritten.realType = expression.realType
         return rewritten

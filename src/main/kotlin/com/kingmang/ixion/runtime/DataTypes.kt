@@ -30,7 +30,9 @@ class AdtType(val declaration: AdtDeclaration, val arguments: List<IxType>) : Re
 
     fun fields(variant: AdtVariant): List<Pair<String, IxType>> {
         val map = declaration.parameters.zip(arguments).toMap()
-        return variant.fields.map { it.first to TypeSubstitution.apply(it.second, map) }
+        return variant.fields.map {
+            it.first to TypeSubstitution.apply(it.second, map)
+        }
     }
 
     override fun equals(other: Any?): Boolean =
@@ -50,14 +52,17 @@ class AppliedStructType(val base: StructType, val arguments: List<IxType>) : Str
     base.name, arrayListOf(), arrayListOf(), base.declarationId
 ) {
     init {
-        qualifiedName = base.qualifiedName; parentName = base.parentName
+        qualifiedName = base.qualifiedName
+        parentName = base.parentName
     }
 
     override val parameters: MutableList<Pair<String, IxType>>
         get() = base.parameters.map {
             it.first to TypeSubstitution.apply(
                 it.second,
-                base.generics.mapIndexed { index, name -> GenericType(name, base.declarationId, index) }.zip(arguments)
+                base.generics.mapIndexed { index, name ->
+                    GenericType(name, base.declarationId, index)
+                }.zip(arguments)
                     .toMap()
             )
         }.toMutableList()
@@ -98,17 +103,27 @@ object NeverType : IxType by BuiltInType.VOID {
 object TypeSubstitution {
     fun apply(type: IxType, arguments: Map<GenericType, IxType>): IxType = when (type) {
         is GenericType -> arguments[type] ?: type
-        is AdtType -> type.declaration.applied(type.arguments.map { apply(it, arguments) })
-        is AppliedStructType -> AppliedStructType(type.base, type.arguments.map { apply(it, arguments) })
+        is AdtType -> type.declaration.applied(type.arguments.map {
+            apply(it, arguments)
+        })
+        is AppliedStructType -> AppliedStructType(type.base, type.arguments.map {
+            apply(it, arguments)
+        })
         is ListType -> ListType(apply(type.contentType, arguments))
-        is TupleType -> TupleType(type.elements.map { apply(it, arguments) })
+        is TupleType -> TupleType(type.elements.map {
+            apply(it, arguments)
+        })
         is LambdaType -> LambdaType(
-            type.parameters.map { it.first to apply(it.second, arguments) }.toMutableList(),
+            type.parameters.map {
+                it.first to apply(it.second, arguments)
+            }.toMutableList(),
             apply(type.returnType, arguments),
             type.functionalInterface
         )
 
-        is UnionType -> UnionType.of(type.types.map { apply(it, arguments) })
+        is UnionType -> UnionType.of(type.types.map {
+            apply(it, arguments)
+        })
         else -> type
     }
 }

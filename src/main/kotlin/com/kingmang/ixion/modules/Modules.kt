@@ -29,7 +29,8 @@ object Modules {
                 }
                 val parameters = getPairs(method)
                 if (module == "std" && name == "panic") {
-                    parameters.clear(); parameters.add("message" to BuiltInType.STRING)
+                    parameters.clear()
+                    parameters.add("message" to BuiltInType.STRING)
                 }
                 var isPrefixed = false
                 if (name.startsWith("_")) {
@@ -40,10 +41,18 @@ object Modules {
                 funcType.isPrefixed = isPrefixed
                 funcType.returnType = if (module == "std" && name == "panic") com.kingmang.ixion.runtime.NeverType else mapJavaType(method.returnType)
 
-                if (module == "std") listSignature(funcType)
-                if (module == "http_server") HttpServerSignatures.apply(funcType)
-                if (module == "json") JsonTypes.signature(funcType)
-                if (module == "strings" && name == "split") funcType.returnType = ListType(BuiltInType.STRING)
+                if (module == "std") {
+                    listSignature(funcType)
+                }
+                if (module == "http_server") {
+                    HttpServerSignatures.apply(funcType)
+                }
+                if (module == "json") {
+                    JsonTypes.signature(funcType)
+                }
+                if (module == "strings" && name == "split") {
+                    funcType.returnType = ListType(BuiltInType.STRING)
+                }
                 funcType.glue = true
                 funcType.jvmDescriptor = org.objectweb.asm.Type.getMethodDescriptor(method)
                 funcType.owner = c.getName().replace('.', '/')
@@ -64,11 +73,15 @@ object Modules {
             else -> return
         }
         function.generics.addAll(names)
-        val types = names.mapIndexed { i, name -> GenericType(name, function.declarationId, i) }
+        val types = names.mapIndexed { i, name ->
+            GenericType(name, function.declarationId, i)
+        }
         val a = types[0]
         val list = ListType(a)
         fun callback(parameters: List<IxType>, result: IxType) = LambdaType(
-            parameters.mapIndexed { i, type -> "p$i" to type }.toMutableList(), result, TypeSyntax.interfaceFor(parameters.size))
+            parameters.mapIndexed { i, type ->
+                "p$i" to type
+            }.toMutableList(), result, TypeSyntax.interfaceFor(parameters.size))
         val parameters: List<Pair<String, IxType>> = when (function.name) {
             "len" -> listOf("values" to list)
             "append" -> listOf("values" to list, "value" to a)

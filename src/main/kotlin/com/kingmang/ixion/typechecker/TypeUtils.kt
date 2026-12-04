@@ -9,7 +9,9 @@ object TypeUtils {
     fun parameterString(parameters: MutableList<Pair<String, IxType>>): String {
         return parameters
             .stream()
-            .map { "${it!!.first} ${it.second}" }
+            .map {
+                "${it!!.first} ${it.second}"
+            }
             .collect(Collectors.joining(", "))
     }
 
@@ -24,7 +26,9 @@ object TypeUtils {
 
     fun getMethodDescriptor(parameters: MutableCollection<Pair<String?, IxType?>?>, returnType: IxType): String {
         return com.kingmang.ixion.codegen.JvmTypeLayout.methodDescriptor(
-            parameters.map { SemanticTypes.of(it!!.second!!) }, SemanticTypes.of(returnType)
+            parameters.map {
+                SemanticTypes.of(it!!.second!!)
+            }, SemanticTypes.of(returnType)
         )
     }
 

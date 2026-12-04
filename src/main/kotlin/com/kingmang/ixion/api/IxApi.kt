@@ -28,9 +28,9 @@ import java.util.*
 
 @JvmRecord
 data class IxApi(
-    @JvmField val errorData: MutableList<IxException.Data?>?,
+    val errorData: MutableList<IxException.Data?>?,
     val compilationSet: MutableMap<String?, IxFile>?,
-    @JvmField val developmentMode: Boolean
+    val developmentMode: Boolean
 ) {
     /**
      * Default constructor for IxApi
@@ -77,12 +77,18 @@ data class IxApi(
         IxException.killIfErrors(this, "Correct exported signature errors before type checking.")
         for (source in sources) {
             val checker = TypeCheckVisitor(this, source.rootContext, source)
-            source.statements.forEach { checker.visit(it) }
+            source.statements.forEach {
+                checker.visit(it)
+            }
         }
         IxException.killIfErrors(this, "Correct type errors before compilation can complete.")
         if (optimize) {
-            sources.forEach { ConstantFoldingVisitor().optimize(it) }
-            sources.forEach { BooleanAlgebraVisitor().optimize(it) }
+            sources.forEach {
+                ConstantFoldingVisitor().optimize(it)
+            }
+            sources.forEach {
+                BooleanAlgebraVisitor().optimize(it)
+            }
         }
     }
 

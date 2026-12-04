@@ -4,14 +4,26 @@ package com.kingmang.ixion.runtime
 object UnionCoercions {
     @JvmStatic
     fun convert(value: Any, mapping: String): Any {
-        val source = when (value) {
-            is Char -> "C"
-            is Int -> "I"
-            is Float -> "F"
+        val source: String
+        val number: Number
+        when (value) {
+            is Char -> {
+                source = "C"
+                number = value.code
+            }
+            is Int -> {
+                source = "I"
+                number = value
+            }
+            is Float -> {
+                source = "F"
+                number = value
+            }
             else -> return value
         }
-        val target = mapping.split(';').firstOrNull { it.startsWith("$source:") }?.substringAfter(':') ?: return value
-        val number = if (value is Char) value.code else value as Number
+        val target = mapping.split(';').firstOrNull {
+            it.startsWith("$source:")
+        }?.substringAfter(':') ?: return value
         return when (target) {
             "I" -> number.toInt()
             "F" -> number.toFloat()

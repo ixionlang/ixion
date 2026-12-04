@@ -6,7 +6,9 @@ object StringModule {
 
     @JvmStatic
     fun split(s: String, delimiter: String): com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper {
-        require(delimiter.isNotEmpty()) { "split delimiter must not be empty" }
+        require(delimiter.isNotEmpty()) {
+            "split delimiter must not be empty"
+        }
         return com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper(
             s.split(delimiter), "string"
         )
@@ -29,7 +31,9 @@ object StringModule {
         val words = s.split(" ")
         val sb = StringBuilder()
         for ((i, word) in words.withIndex()) {
-            if (i > 0) sb.append(" ")
+            if (i > 0) {
+                sb.append(" ")
+            }
             if (word.isNotEmpty()) {
                 sb.append(word[0].uppercaseChar())
                 if (word.length > 1) {

@@ -9,7 +9,9 @@ enum class PrimitiveType : Type {
     BOOL, CHAR, INT, FLOAT, DOUBLE, STRING, UNIT, NEVER, ANY
 }
 
-enum class DeclarationKind { STRUCT, ADT, FUNCTION }
+enum class DeclarationKind {
+    STRUCT, ADT, FUNCTION
+}
 
 data class DeclarationId(val module: String, val name: String, val kind: DeclarationKind)
 
@@ -35,7 +37,9 @@ data class ListType(val element: Type) : Type
 
 class TupleType(elements: List<Type>) : Type {
     init {
-        require(elements.isNotEmpty()) { "Use unit for the empty product" }
+        require(elements.isNotEmpty()) {
+            "Use unit for the empty product"
+        }
     }
 
     val elements: List<Type> = immutableList(elements)

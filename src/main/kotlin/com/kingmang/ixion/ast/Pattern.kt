@@ -18,9 +18,17 @@ class TypePattern(pos: Position, val type: TypeStatement, val binding: Token) : 
 fun Pattern.bindings(): List<Token> = when (this) {
     is BindingPattern -> listOf(name)
     is TypePattern -> listOf(binding)
-    is ConstructorPattern -> fields.flatMap { it.bindings() }
-    is StructPattern -> fields.flatMap { it.second.bindings() }
-    is TuplePattern -> elements.flatMap { it.bindings() }
-    is ListPattern -> elements.flatMap { it.bindings() } + rest?.bindings().orEmpty()
+    is ConstructorPattern -> fields.flatMap {
+        it.bindings()
+    }
+    is StructPattern -> fields.flatMap {
+        it.second.bindings()
+    }
+    is TuplePattern -> elements.flatMap {
+        it.bindings()
+    }
+    is ListPattern -> elements.flatMap {
+        it.bindings()
+    } + rest?.bindings().orEmpty()
     else -> emptyList()
 }

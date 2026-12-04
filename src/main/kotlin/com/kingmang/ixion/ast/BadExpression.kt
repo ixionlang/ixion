@@ -8,11 +8,7 @@ class BadExpression(
     pos: Position?,
     vararg badTokens: Token?
 ) : Expression(pos) {
-    val badTokens: Array<Token?>?
-
-    init {
-        this.badTokens = badTokens as Array<Token?>?
-    }
+    val badTokens: Array<out Token?>? = badTokens
 
     override fun <R> accept(visitor: ExprVisitor<R>): R {
         return visitor.visitBad(this)

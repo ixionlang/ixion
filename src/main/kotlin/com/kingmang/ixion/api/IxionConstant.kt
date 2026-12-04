@@ -5,8 +5,10 @@ import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
 
 object IxionConstant {
-    const val EXT: String = ".ix"
-    const val OUT_DIR: String = ".out"
+    @JvmStatic
+    val EXT: String = ".ix"
+    @JvmStatic
+    val OUT_DIR: String = ".out"
     @JvmStatic
     val ListWrapperType: Type? = Type.getType(CollectionUtil.IxListWrapper::class.java)
     @JvmStatic

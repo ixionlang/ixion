@@ -21,7 +21,6 @@ class DefType : StructType {
     var bridgeVoidToObject: Boolean = false
     var reifiedArgumentIndex: Int = -1
 
-    @JvmField
     var external: IxFile? = null
 
     constructor(

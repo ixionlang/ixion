@@ -37,7 +37,9 @@ class MonomorphizedStruct(val struct: StructType) : IxType {
         return "type $name = struct[" +
                 struct.generics
                     .stream()
-                    .map { g: String? -> g + "=" + resolved[g] }
+                    .map { g: String? ->
+                        g + "=" + resolved[g]
+                    }
                     .collect(Collectors.joining(",")) + "]"
     }
 }

@@ -25,7 +25,9 @@ object SemanticTypes {
             BuiltInType.ANY -> PrimitiveType.ANY
         }
 
-        is DefType -> FunctionType(type.parameters.map { of(it.second) }, of(type.returnType))
+        is DefType -> FunctionType(type.parameters.map {
+            of(it.second)
+        }, of(type.returnType))
         is AppliedStructType -> AppliedType(type.declarationId, type.arguments.map(::of))
         is StructType -> AppliedType(type.declarationId)
         is AdtType -> AppliedType(type.declaration.id, type.arguments.map(::of))
@@ -39,7 +41,9 @@ object SemanticTypes {
 
         is ListType -> SemanticList(of(type.contentType))
         is UnionType -> SemanticUnion.of(type.types.map(::of))
-        is LambdaType -> FunctionType(type.parameters.map { of(it.second) }, of(type.returnType))
+        is LambdaType -> FunctionType(type.parameters.map {
+            of(it.second)
+        }, of(type.returnType))
         is GenericType -> TypeParameter(type.owner, type.index, type.key)
         is ExternalType -> when (type.foundClass) {
             Any::class.java -> PrimitiveType.ANY
