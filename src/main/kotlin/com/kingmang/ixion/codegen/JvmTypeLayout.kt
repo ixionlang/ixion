@@ -37,7 +37,9 @@ object JvmTypeLayout {
     fun storage(type: Type): Layout = if (type == PrimitiveType.NEVER) reference("java/lang/Object") else value(type)
 
     fun methodDescriptor(parameters: List<Type>, result: Type): String =
-        parameters.joinToString("", "(", ")") { storage(it).descriptor } + result(result).descriptor
+        parameters.joinToString("", "(", ")") {
+            storage(it).descriptor
+        } + result(result).descriptor
 
     private fun reference(internalName: String) = Layout("L$internalName;", Opcodes.ALOAD, Opcodes.ARETURN)
 }

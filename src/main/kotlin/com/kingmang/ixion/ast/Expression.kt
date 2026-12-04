@@ -11,5 +11,8 @@ abstract class Expression(
 ) : Node {
     var realType: IxType = UnknownType("unknown")
 
+    /** Reads the type established by a compiler pass for this use of the expression. */
+    internal inline fun <reified T : IxType> resolvedType(): T = realType as T
+
     abstract fun <R> accept(visitor: ExprVisitor<R>): R
 }

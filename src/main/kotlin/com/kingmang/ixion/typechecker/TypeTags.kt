@@ -35,7 +35,9 @@ object TypeTags {
             is ListType -> TagExpression.Join(listOf(expression(type.contentType), TagExpression.Text("[]")))
             is LambdaType -> TagExpression.Join(
                 listOf(
-                    combine("(", type.parameters.map { it.second }, ")=>"),
+                    combine("(", type.parameters.map {
+                        it.second
+                    }, ")=>"),
                     expression(type.returnType)
                 )
             )
@@ -44,7 +46,9 @@ object TypeTags {
             is ExternalType -> TagExpression.Text(if (type.foundClass == Any::class.java) "any" else type.name)
             is BuiltInType -> TagExpression.Text(
                 when (type) {
-                    BuiltInType.BOOLEAN -> "bool"; BuiltInType.VOID -> "unit"; else -> type.name.lowercase()
+                    BuiltInType.BOOLEAN -> "bool"
+                    BuiltInType.VOID -> "unit"
+                    else -> type.name.lowercase()
                 }
             )
 
@@ -58,8 +62,12 @@ object TypeTags {
         fun render(tag: TagExpression): String = when (tag) {
             is TagExpression.Text -> tag.value
             is TagExpression.Parameter -> "${tag.name}@parameter"
-            is TagExpression.Join -> tag.parts.joinToString("") { render(it) }
-            is TagExpression.Union -> RuntimeTypeTags.union(tag.alternatives.map { render(it) }.toTypedArray())
+            is TagExpression.Join -> tag.parts.joinToString("") {
+                render(it)
+            }
+            is TagExpression.Union -> RuntimeTypeTags.union(tag.alternatives.map {
+                render(it)
+            }.toTypedArray())
         }
         return render(expression(type))
     }

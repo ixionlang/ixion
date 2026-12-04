@@ -1,15 +1,26 @@
 package com.kingmang.ixion.parser
 
 object Precedence {
-    const val ASSIGNMENT: Int = 1
-    const val XOR: Int = 2
-    const val OR: Int = 3
-    const val AND: Int = 4
-    const val COMPARISON: Int = 5
-    const val SUM: Int = 6
-    const val PRODUCT: Int = 7
-    const val EXPONENT: Int = 8
-    const val PREFIX: Int = 9
-    const val POSTFIX: Int = 10
-    const val PRIMARY: Int = 11
+    @JvmStatic
+    val ASSIGNMENT: Int = 1
+    @JvmStatic
+    val XOR: Int = 2
+    @JvmStatic
+    val OR: Int = 3
+    @JvmStatic
+    val AND: Int = 4
+    @JvmStatic
+    val COMPARISON: Int = 5
+    @JvmStatic
+    val SUM: Int = 6
+    @JvmStatic
+    val PRODUCT: Int = 7
+    @JvmStatic
+    val EXPONENT: Int = 8
+    @JvmStatic
+    val PREFIX: Int = 9
+    @JvmStatic
+    val POSTFIX: Int = 10
+    @JvmStatic
+    val PRIMARY: Int = 11
 }

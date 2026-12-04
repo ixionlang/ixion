@@ -3,6 +3,7 @@ package com.kingmang.ixion.modules
 import com.kingmang.ixion.runtime.AdtValue
 import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.TupleValue
+import com.kingmang.ixion.runtime.fieldAs
 import com.kingmang.ixion.typechecker.TypeTags
 
 /** Strict JSON with lossless number literals, bounded nesting and no mutable foreign values. */
@@ -31,9 +32,13 @@ object JsonModule {
 
     @JvmStatic
     fun get(value: AdtValue, key: String): AdtValue {
-        if (value.variant == "Object") for (item in value.ixField(0) as IxListWrapper) {
-            val pair = item as TupleValue
-            if (pair.ixField(0) == key) return AdtValue("<prelude>::Option[$TAG]", "Some", arrayOf(pair.ixField(1)))
+        if (value.variant == "Object") {
+            for (item in value.fieldAs<IxListWrapper>(0)) {
+                val pair = item as TupleValue
+                if (pair.ixField(0) == key) {
+                    return AdtValue("<prelude>::Option[$TAG]", "Some", arrayOf(pair.ixField(1)))
+                }
+            }
         }
         return AdtValue("<prelude>::Option[$TAG]", "None", emptyArray())
     }
@@ -41,20 +46,26 @@ object JsonModule {
     private fun node(variant: String, vararg fields: Any?) = AdtValue(TAG, variant, arrayOf(*fields))
 
     private fun write(value: AdtValue, out: StringBuilder, depth: Int) {
-        require(depth <= MAX_DEPTH) { "JSON nesting exceeds $MAX_DEPTH" }
+        require(depth <= MAX_DEPTH) {
+            "JSON nesting exceeds $MAX_DEPTH"
+        }
         when (value.variant) {
             "Null" -> out.append("null")
-            "Bool" -> out.append(value.ixField(0) as Boolean)
+            "Bool" -> out.append(value.fieldAs<Boolean>(0))
             "Number" -> {
-                val literal = value.ixField(0) as String
-                require(number.matches(literal)) { "Invalid JSON number" }
+                val literal = value.fieldAs<String>(0)
+                require(number.matches(literal)) {
+                    "Invalid JSON number"
+                }
                 out.append(literal)
             }
-            "String" -> quote(value.ixField(0) as String, out)
+            "String" -> quote(value.fieldAs<String>(0), out)
             "Array" -> {
                 out.append('[')
-                (value.ixField(0) as IxListWrapper).forEachIndexed { index, item ->
-                    if (index > 0) out.append(',')
+                value.fieldAs<IxListWrapper>(0).forEachIndexed { index, item ->
+                    if (index > 0) {
+                        out.append(',')
+                    }
                     write(item as AdtValue, out, depth + 1)
                 }
                 out.append(']')
@@ -62,14 +73,18 @@ object JsonModule {
             "Object" -> {
                 out.append('{')
                 val keys = hashSetOf<String>()
-                (value.ixField(0) as IxListWrapper).forEachIndexed { index, item ->
+                value.fieldAs<IxListWrapper>(0).forEachIndexed { index, item ->
                     val pair = item as TupleValue
-                    val key = pair.ixField(0) as String
-                    require(keys.add(key)) { "Duplicate JSON object key" }
-                    if (index > 0) out.append(',')
+                    val key = pair.fieldAs<String>(0)
+                    require(keys.add(key)) {
+                        "Duplicate JSON object key"
+                    }
+                    if (index > 0) {
+                        out.append(',')
+                    }
                     quote(key, out)
                     out.append(':')
-                    write(pair.ixField(1) as AdtValue, out, depth + 1)
+                    write(pair.fieldAs<AdtValue>(1), out, depth + 1)
                 }
                 out.append('}')
             }
@@ -80,15 +95,17 @@ object JsonModule {
     private fun quote(value: String, out: StringBuilder) {
         validateUnicode(value)
         out.append('"')
-        for (c in value) when (c) {
-            '"' -> out.append("\\\"")
-            '\\' -> out.append("\\\\")
-            '\b' -> out.append("\\b")
-            '\u000c' -> out.append("\\f")
-            '\n' -> out.append("\\n")
-            '\r' -> out.append("\\r")
-            '\t' -> out.append("\\t")
-            else -> if (c < ' ') out.append("\\u" + c.code.toString(16).padStart(4, '0')) else out.append(c)
+        for (c in value) {
+            when (c) {
+                '"' -> out.append("\\\"")
+                '\\' -> out.append("\\\\")
+                '\b' -> out.append("\\b")
+                '\u000c' -> out.append("\\f")
+                '\n' -> out.append("\\n")
+                '\r' -> out.append("\\r")
+                '\t' -> out.append("\\t")
+                else -> if (c < ' ') out.append("\\u" + c.code.toString(16).padStart(4, '0')) else out.append(c)
+            }
         }
         out.append('"')
     }
@@ -98,8 +115,14 @@ object JsonModule {
         while (i < value.length) {
             val c = value[i++]
             if (c.isHighSurrogate()) {
-                require(i < value.length && value[i++].isLowSurrogate()) { "Unpaired JSON surrogate" }
-            } else require(!c.isLowSurrogate()) { "Unpaired JSON surrogate" }
+                require(i < value.length && value[i++].isLowSurrogate()) {
+                    "Unpaired JSON surrogate"
+                }
+            } else {
+                require(!c.isLowSurrogate()) {
+                    "Unpaired JSON surrogate"
+                }
+            }
         }
     }
 
@@ -108,27 +131,41 @@ object JsonModule {
         fun parse(): AdtValue {
             val value = value(0)
             whitespace()
-            require(offset == text.length) { "Unexpected trailing JSON at offset $offset" }
+            require(offset == text.length) {
+                "Unexpected trailing JSON at offset $offset"
+            }
             return value
         }
 
         private fun whitespace() {
-            while (offset < text.length && text[offset] in " \t\r\n") offset++
+            while (offset < text.length && text[offset] in " \t\r\n") {
+                offset++
+            }
         }
 
         private fun take(c: Char): Boolean {
             whitespace()
-            if (offset == text.length || text[offset] != c) return false
+            if (offset == text.length || text[offset] != c) {
+                return false
+            }
             offset++
             return true
         }
 
-        private fun expect(c: Char) { require(take(c)) { "Expected '$c' at offset $offset" } }
+        private fun expect(c: Char) {
+            require(take(c)) {
+                "Expected '$c' at offset $offset"
+            }
+        }
 
         private fun value(depth: Int): AdtValue {
-            require(depth <= MAX_DEPTH) { "JSON nesting exceeds $MAX_DEPTH" }
+            require(depth <= MAX_DEPTH) {
+                "JSON nesting exceeds $MAX_DEPTH"
+            }
             whitespace()
-            require(offset < text.length) { "Expected JSON value at offset $offset" }
+            require(offset < text.length) {
+                "Expected JSON value at offset $offset"
+            }
             return when (text[offset]) {
                 'n' -> keyword("null", node("Null"))
                 't' -> keyword("true", node("Bool", true))
@@ -138,7 +175,9 @@ object JsonModule {
                     offset++
                     val values = arrayListOf<AdtValue>()
                     if (!take(']')) {
-                        do { values.add(value(depth + 1)) } while (take(','))
+                        do {
+                            values.add(value(depth + 1))
+                        } while (take(','))
                         expect(']')
                     }
                     node("Array", IxListWrapper(values, TAG))
@@ -151,7 +190,9 @@ object JsonModule {
                         do {
                             whitespace()
                             val key = string()
-                            require(keys.add(key)) { "Duplicate JSON object key at offset $offset" }
+                            require(keys.add(key)) {
+                                "Duplicate JSON object key at offset $offset"
+                            }
                             expect(':')
                             values.add(TupleValue(memberTag, arrayOf(key, value(depth + 1))))
                         } while (take(','))
@@ -161,16 +202,22 @@ object JsonModule {
                 }
                 else -> {
                     val start = offset
-                    while (offset < text.length && text[offset] !in " \t\r\n,]}") offset++
+                    while (offset < text.length && text[offset] !in " \t\r\n,]}") {
+                        offset++
+                    }
                     val literal = text.substring(start, offset)
-                    require(number.matches(literal)) { "Invalid JSON value at offset $start" }
+                    require(number.matches(literal)) {
+                        "Invalid JSON value at offset $start"
+                    }
                     node("Number", literal)
                 }
             }
         }
 
         private fun keyword(word: String, value: AdtValue): AdtValue {
-            require(text.startsWith(word, offset)) { "Invalid JSON value at offset $offset" }
+            require(text.startsWith(word, offset)) {
+                "Invalid JSON value at offset $offset"
+            }
             offset += word.length
             return value
         }
@@ -180,10 +227,19 @@ object JsonModule {
             val value = StringBuilder()
             while (offset < text.length) {
                 val c = text[offset++]
-                if (c == '"') return value.toString().also(::validateUnicode)
-                require(c >= ' ') { "Unescaped JSON control character at offset $offset" }
-                if (c != '\\') { value.append(c); continue }
-                require(offset < text.length) { "Incomplete JSON escape" }
+                if (c == '"') {
+                    return value.toString().also(::validateUnicode)
+                }
+                require(c >= ' ') {
+                    "Unescaped JSON control character at offset $offset"
+                }
+                if (c != '\\') {
+                    value.append(c)
+                    continue
+                }
+                require(offset < text.length) {
+                    "Incomplete JSON escape"
+                }
                 when (val escape = text[offset++]) {
                     '"', '\\', '/' -> value.append(escape)
                     'b' -> value.append('\b')
@@ -192,9 +248,15 @@ object JsonModule {
                     'r' -> value.append('\r')
                     't' -> value.append('\t')
                     'u' -> {
-                        require(offset + 4 <= text.length) { "Incomplete JSON unicode escape" }
+                        require(offset + 4 <= text.length) {
+                            "Incomplete JSON unicode escape"
+                        }
                         val hex = text.substring(offset, offset + 4)
-                        require(hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) { "Invalid JSON unicode escape" }
+                        require(hex.all {
+                            it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F'
+                        }) {
+                            "Invalid JSON unicode escape"
+                        }
                         value.append(hex.toInt(16).toChar())
                         offset += 4
                     }

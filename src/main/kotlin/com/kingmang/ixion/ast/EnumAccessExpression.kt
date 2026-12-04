@@ -8,6 +8,9 @@ class EnumAccessExpression(
     val enumType: Expression,
     val enumValue: IdentifierExpression
 ) : Expression(pos) {
+    val enumName: String
+        get() = (enumType as IdentifierExpression).identifier.source
+
     override fun <R> accept(visitor: ExprVisitor<R>): R {
         return visitor.visitEnumAccess(this)
     }

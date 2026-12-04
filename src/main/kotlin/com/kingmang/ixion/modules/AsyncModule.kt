@@ -28,7 +28,9 @@ object AsyncModule {
 
     @JvmStatic
     fun runDelayed(delayMs: Int, task: IxFunction0<Any?>): Int {
-        require(delayMs >= 0) { "delay must be >= 0" }
+        require(delayMs >= 0) {
+            "delay must be >= 0"
+        }
         return run(
             IxFunction0 {
                 Thread.sleep(delayMs.toLong())
@@ -57,7 +59,9 @@ object AsyncModule {
 
     @JvmStatic
     fun sleep(ms: Int) {
-        require(ms >= 0) { "sleep ms must be >= 0" }
+        require(ms >= 0) {
+            "sleep ms must be >= 0"
+        }
         Thread.sleep(ms.toLong())
     }
 }

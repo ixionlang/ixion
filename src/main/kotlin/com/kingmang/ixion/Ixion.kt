@@ -103,7 +103,9 @@ class Ixion {
         val process = processBuilder.start()
 
         val status = process.waitFor()
-        if (status != 0) System.err.println("Process finished with exit code $status")
+        if (status != 0) {
+            System.err.println("Process finished with exit code $status")
+        }
     }
 
     @Throws(IOException::class, InterruptedException::class)
@@ -120,7 +122,9 @@ class Ixion {
     @Throws(IOException::class, InterruptedException::class)
     fun compileAllJavaFiles(directory: String) {
         val dir = File(directory)
-        val javaFiles = dir.listFiles { _: File?, name: String? -> name!!.endsWith(".java") }
+        val javaFiles = dir.listFiles { _: File?, name: String? ->
+            name!!.endsWith(".java")
+        }
 
         if (javaFiles != null) {
             val command: MutableList<String?> = ArrayList()

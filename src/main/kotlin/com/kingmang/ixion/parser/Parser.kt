@@ -61,7 +61,9 @@ class Parser(private val lexer: Lexer) {
                     val name = parser.consume(TokenType.IDENTIFIER, "Expected field name.")
                     parser.consume(TokenType.ASSIGN, "Expected '=' in update.")
                     fields.add(name to parser.expression())
-                    if (!parser.match(TokenType.COMMA)) break
+                    if (!parser.match(TokenType.COMMA)) {
+                        break
+                    }
                 }
                 parser.consume(TokenType.RBRACE, "Expected '}' after update.")
                 return UpdateExpression(Position(token.line, token.col), left, fields)
@@ -110,8 +112,9 @@ class Parser(private val lexer: Lexer) {
      */
     fun parse(): MutableList<Statement> {
         val stmts: MutableList<Statement> = ArrayList()
-        while (notAtEnd())
+        while (notAtEnd()) {
             stmts.add(statement())
+        }
         return stmts
     }
 
@@ -146,7 +149,9 @@ class Parser(private val lexer: Lexer) {
      */
     fun parseReturn(): ReturnStatement {
         val pos = Position(peek().line, peek().col)
-        if (check(TokenType.RBRACE) || check(TokenType.EOF)) error(peek(), "Return requires an expression; use return ().")
+        if (check(TokenType.RBRACE) || check(TokenType.EOF)) {
+            error(peek(), "Return requires an expression; use return ().")
+        }
         return ReturnStatement(pos, expression())
     }
 
@@ -178,28 +183,41 @@ class Parser(private val lexer: Lexer) {
                 val variant = consume(TokenType.IDENTIFIER, "Expected variant name.")
                 val fields = arrayListOf<ParameterStatement>()
                 if (match(TokenType.LPAREN)) {
-                    if (check(TokenType.RPAREN)) error(peek(), "Declare a nullary variant without parentheses.")
+                    if (check(TokenType.RPAREN)) {
+                        error(peek(), "Declare a nullary variant without parentheses.")
+                    }
                     while (!check(TokenType.RPAREN)) {
                         fields.add(parseParameter())
-                        if (!match(TokenType.COMMA)) break
+                        if (!match(TokenType.COMMA)) {
+                            break
+                        }
                     }
                     consume(TokenType.RPAREN, "Expected ')' after variant fields.")
                 }
                 variants.add(VariantDeclaration(variant, fields))
-                if (!match(TokenType.COMMA)) break
+                if (!match(TokenType.COMMA)) {
+                    break
+                }
             }
             consume(TokenType.RBRACE, "Expected '}' after enum variants.")
-            if (variants.isEmpty()) error(name, "An enum must declare at least one variant.")
-            return EnumStatement(pos, name, variants.map { it.name }.toMutableList(), declaredGenerics, variants)
+            if (variants.isEmpty()) {
+                error(name, "An enum must declare at least one variant.")
+            }
+            return EnumStatement(pos, name, variants.map {
+                it.name
+            }.toMutableList(), declaredGenerics, variants)
         }
         return TypeAliasStatement(pos, name, parseUnion(), declaredGenerics)
     }
 
     private fun parseTypeParameters(): List<Token> {
-        if (!match(TokenType.LBRACK)) return emptyList()
+        if (!match(TokenType.LBRACK)) {
+            return emptyList()
+        }
         val names = arrayListOf<Token>()
-        do { names.add(consume(TokenType.IDENTIFIER, "Expected type parameter.")) }
-        while (match(TokenType.COMMA) && !check(TokenType.RBRACK))
+        do {
+            names.add(consume(TokenType.IDENTIFIER, "Expected type parameter."))
+        } while (match(TokenType.COMMA) && !check(TokenType.RBRACK))
         consume(TokenType.RBRACK, "Expected ']' after type parameters.")
         return names
     }
@@ -267,8 +285,9 @@ class Parser(private val lexer: Lexer) {
     private fun parsePublic(): ExportStatement {
         val pos = this.pos
         val stmt = statement()
-        if (stmt is PublicAccess)
+        if (stmt is PublicAccess) {
             return ExportStatement(pos, stmt)
+        }
         exit("Can only export struct, type alias, variable, enum or function.", 65)
     }
 
@@ -361,8 +380,11 @@ class Parser(private val lexer: Lexer) {
                 BlockExpression(pos, BlockStatement(pos, mutableListOf(parseReturn()), Context()), null)
             } else {
                 val value = expression()
-                if (value is AssignExpression) BlockExpression(pos, BlockStatement(pos, mutableListOf(ExpressionStatement(value.position, value)), Context()), null)
-                else BlockExpression(pos, BlockStatement(pos, arrayListOf(), Context()), value)
+                if (value is AssignExpression) {
+                    BlockExpression(pos, BlockStatement(pos, mutableListOf(ExpressionStatement(value.position, value)), Context()), null)
+                } else {
+                    BlockExpression(pos, BlockStatement(pos, arrayListOf(), Context()), value)
+                }
             }
             branches.add(CaseBranch(pattern, guard, body))
             // Existing type-match fixtures omit commas; new source should use commas.
@@ -381,13 +403,17 @@ class Parser(private val lexer: Lexer) {
             val type = parseUnion()
             if (check(TokenType.IDENTIFIER)) {
                 val binding = consume()
-                if (check(TokenType.ARROW) || check(TokenType.IF)) result = TypePattern(Position(start.line, start.col), type, binding)
+                if (check(TokenType.ARROW) || check(TokenType.IF)) {
+                    result = TypePattern(Position(start.line, start.col), type, binding)
+                }
             }
         } catch (_: com.kingmang.ixion.runtime.IxionExitException) {
             // The same tokens are retried as a tuple/grouping pattern.
         } finally {
             speculativeTokens = null
-            if (result == null) mRead.addAll(0, consumed)
+            if (result == null) {
+                mRead.addAll(0, consumed)
+            }
         }
         return result
     }
@@ -395,9 +421,11 @@ class Parser(private val lexer: Lexer) {
     private fun parsePattern(): Pattern {
         val start = peek()
         val pos = Position(start.line, start.col)
-        if (check(TokenType.LPAREN) || check(TokenType.NEVER)) parenthesizedTypePattern()?.let {
-            it.end = Position(peek().line, peek().col)
-            return it
+        if (check(TokenType.LPAREN) || check(TokenType.NEVER)) {
+            parenthesizedTypePattern()?.let {
+                it.end = Position(peek().line, peek().col)
+                return it
+            }
         }
         val pattern: Pattern = when {
             match(TokenType.DEFAULT) -> WildcardPattern(pos)
@@ -412,14 +440,17 @@ class Parser(private val lexer: Lexer) {
                         break
                     }
                     elements.add(parsePattern())
-                    if (!match(TokenType.COMMA)) break
+                    if (!match(TokenType.COMMA)) {
+                        break
+                    }
                 }
                 consume(TokenType.RBRACK, "A rest pattern must be last in a list pattern.")
                 ListPattern(pos, elements, rest)
             }
             match(TokenType.LPAREN) -> {
-                if (match(TokenType.RPAREN)) LiteralPattern(pos, UnitExpression(pos))
-                else {
+                if (match(TokenType.RPAREN)) {
+                    LiteralPattern(pos, UnitExpression(pos))
+                } else {
                     val first = parsePattern()
                     if (!match(TokenType.COMMA)) {
                         consume(TokenType.RPAREN, "Expected ')'.")
@@ -428,7 +459,9 @@ class Parser(private val lexer: Lexer) {
                         val elements = arrayListOf(first)
                         while (!check(TokenType.RPAREN)) {
                             elements.add(parsePattern())
-                            if (!match(TokenType.COMMA)) break
+                            if (!match(TokenType.COMMA)) {
+                                break
+                            }
                         }
                         consume(TokenType.RPAREN, "Expected ')' after tuple pattern.")
                         TuplePattern(pos, elements)
@@ -438,19 +471,33 @@ class Parser(private val lexer: Lexer) {
             start.type in setOf(TokenType.INT, TokenType.FLOAT, TokenType.DOUBLE, TokenType.STRING, TokenType.CHAR, TokenType.TRUE, TokenType.FALSE) || check(TokenType.SUB) -> {
                 val negative = match(TokenType.SUB)
                 val token = consume()
-                if (negative && token.type !in setOf(TokenType.INT, TokenType.FLOAT, TokenType.DOUBLE)) error(token, "Expected negative numeric literal.")
+                if (negative && token.type !in setOf(TokenType.INT, TokenType.FLOAT, TokenType.DOUBLE)) {
+                    error(token, "Expected negative numeric literal.")
+                }
                 LiteralPattern(pos, LiteralExpression(pos, if (negative) Token(token.type, token.line, token.col, "-" + token.source) else token))
             }
             else -> {
                 val names = arrayListOf(consume(TokenType.IDENTIFIER, "Expected pattern."))
-                while (match(TokenType.MODULE) || match(TokenType.DOT)) names.add(consume(TokenType.IDENTIFIER, "Expected qualified name."))
+                while (match(TokenType.MODULE) || match(TokenType.DOT)) {
+                    names.add(consume(TokenType.IDENTIFIER, "Expected qualified name."))
+                }
                 val args = if (check(TokenType.LBRACK) && lookAhead(1).type != TokenType.RBRACK) parseTypeArguments() else emptyList()
                 var listDepth = 0
-                while (check(TokenType.LBRACK) && lookAhead(1).type == TokenType.RBRACK) { consume(); consume(); listDepth++ }
-                if (match(TokenType.MODULE)) names.add(consume(TokenType.IDENTIFIER, "Expected variant name."))
+                while (check(TokenType.LBRACK) && lookAhead(1).type == TokenType.RBRACK) {
+                    consume()
+                    consume()
+                    listDepth++
+                }
+                if (match(TokenType.MODULE)) {
+                    names.add(consume(TokenType.IDENTIFIER, "Expected variant name."))
+                }
                 fun named(parts: List<Token>): TypeStatement {
-                    var type = TypeStatement(pos, Token(TokenType.IDENTIFIER, pos.line, pos.col, parts.joinToString("::") { it.source }), Optional.empty(), false, args)
-                    repeat(listDepth) { type = TypeStatement(pos, null, Optional.empty(), false, form = TypeForm.LIST, components = listOf(type)) }
+                    var type = TypeStatement(pos, Token(TokenType.IDENTIFIER, pos.line, pos.col, parts.joinToString("::") {
+                        it.source
+                    }), Optional.empty(), false, args)
+                    repeat(listDepth) {
+                        type = TypeStatement(pos, null, Optional.empty(), false, form = TypeForm.LIST, components = listOf(type))
+                    }
                     return type
                 }
                 when {
@@ -461,7 +508,9 @@ class Parser(private val lexer: Lexer) {
                             val field = consume(TokenType.IDENTIFIER, "Expected field name.")
                             consume(TokenType.COLON, "Expected ':' in field pattern.")
                             fields.add(field to parsePattern())
-                            if (!match(TokenType.COMMA)) break
+                            if (!match(TokenType.COMMA)) {
+                                break
+                            }
                         }
                         consume(TokenType.RBRACE, "Expected '}' after struct pattern.")
                         StructPattern(pos, named(names), fields)
@@ -469,15 +518,19 @@ class Parser(private val lexer: Lexer) {
                     names.size > 1 -> {
                         val fields = arrayListOf<Pattern>()
                         if (match(TokenType.LPAREN)) {
-                            if (!check(TokenType.RPAREN)) do { fields.add(parsePattern()) }
-                            while (match(TokenType.COMMA) && !check(TokenType.RPAREN))
+                            if (!check(TokenType.RPAREN)) {
+                                do {
+                                    fields.add(parsePattern())
+                                } while (match(TokenType.COMMA) && !check(TokenType.RPAREN))
+                            }
                             consume(TokenType.RPAREN, "Expected ')' after constructor pattern.")
                         }
                         ConstructorPattern(pos, named(names.dropLast(1)), names.last(), fields)
                     }
                     else -> {
-                        if (names.single().source in setOf("int", "float", "double", "string", "char", "bool", "any"))
+                        if (names.single().source in setOf("int", "float", "double", "string", "char", "bool", "any")) {
                             error(start, "Expected name for reified value before `=>` in case statement.")
+                        }
                         BindingPattern(names.single())
                     }
                 }
@@ -577,7 +630,9 @@ class Parser(private val lexer: Lexer) {
                 parts.add(parseUnion())
                 while (match(TokenType.COMMA)) {
                     tuple = true
-                    if (check(TokenType.RPAREN)) break
+                    if (check(TokenType.RPAREN)) {
+                        break
+                    }
                     parts.add(parseUnion())
                 }
             }
@@ -588,12 +643,17 @@ class Parser(private val lexer: Lexer) {
         } else {
             val names = arrayListOf(if (match(TokenType.NEVER)) Token(TokenType.IDENTIFIER, token.line, token.col, "never")
                 else consume(TokenType.IDENTIFIER, "Expected type name."))
-            while (match(TokenType.MODULE) || match(TokenType.DOT)) names.add(consume(TokenType.IDENTIFIER, "Expected qualified type name."))
+            while (match(TokenType.MODULE) || match(TokenType.DOT)) {
+                names.add(consume(TokenType.IDENTIFIER, "Expected qualified type name."))
+            }
             val args = if (check(TokenType.LBRACK) && lookAhead(1).type != TokenType.RBRACK) parseTypeArguments() else emptyList()
-            type = TypeStatement(pos, Token(TokenType.IDENTIFIER, pos.line, pos.col, names.joinToString("::") { it.source }), Optional.empty(), false, args)
+            type = TypeStatement(pos, Token(TokenType.IDENTIFIER, pos.line, pos.col, names.joinToString("::") {
+                it.source
+            }), Optional.empty(), false, args)
         }
         while (check(TokenType.LBRACK) && lookAhead(1).type == TokenType.RBRACK) {
-            consume(); consume()
+            consume()
+            consume()
             type = TypeStatement(pos, null, Optional.empty(), false, form = TypeForm.LIST, components = listOf(type))
         }
         return type
@@ -602,14 +662,18 @@ class Parser(private val lexer: Lexer) {
     fun parseUnion(): TypeStatement {
         val pos = Position(peek().line, peek().col)
         val types = arrayListOf(parseType())
-        while (match(TokenType.PIPE)) types.add(parseType())
+        while (match(TokenType.PIPE)) {
+            types.add(parseType())
+        }
         return if (types.size == 1) types.single() else UnionTypeStatement(pos, types)
     }
 
     fun parseTypeArguments(): List<TypeStatement> {
         consume(TokenType.LBRACK, "Expected '[' before type arguments.")
         val types = arrayListOf<TypeStatement>()
-        do { types.add(parseUnion()) } while (match(TokenType.COMMA) && !check(TokenType.RBRACK))
+        do {
+            types.add(parseUnion())
+        } while (match(TokenType.COMMA) && !check(TokenType.RBRACK))
         consume(TokenType.RBRACK, "Expected ']' after type arguments.")
         return types
     }
@@ -618,7 +682,11 @@ class Parser(private val lexer: Lexer) {
         var depth = 1
         var offset = 0
         while (depth > 0 && lookAhead(offset).type != TokenType.EOF) {
-            when (lookAhead(offset).type) { TokenType.LBRACK -> depth++; TokenType.RBRACK -> depth--; else -> Unit }
+            when (lookAhead(offset).type) {
+                TokenType.LBRACK -> depth++
+                TokenType.RBRACK -> depth--
+                else -> Unit
+            }
             offset++
         }
         return depth == 0 && lookAhead(offset).type in setOf(TokenType.LPAREN, TokenType.MODULE)
@@ -650,7 +718,9 @@ class Parser(private val lexer: Lexer) {
      */
     fun consume(): Token {
         lookAhead()
-        return mRead.removeFirst().also { speculativeTokens?.add(it) }
+        return mRead.removeFirst().also {
+            speculativeTokens?.add(it)
+        }
     }
 
     /**
@@ -660,7 +730,9 @@ class Parser(private val lexer: Lexer) {
      * @return The consumed token
      */
     fun consume(type: TokenType?, message: String?): Token {
-        if (check(type)) return consume()
+        if (check(type)) {
+            return consume()
+        }
         error(peek(), message)
     }
 
@@ -737,8 +809,9 @@ class Parser(private val lexer: Lexer) {
          */
         get() {
             val parser = infixParselets[lookAhead().type]
-            if (parser != null)
+            if (parser != null) {
                 return parser.precedence
+            }
             return 0
         }
 
@@ -748,8 +821,9 @@ class Parser(private val lexer: Lexer) {
      * @return The token at the specified distance
      */
     fun lookAhead(distance: Int): Token {
-        while (mRead.size <= distance)
+        while (mRead.size <= distance) {
             mRead.add(lexer.tokenize() ?: break)
+        }
         return mRead[distance]
     }
 
@@ -758,8 +832,9 @@ class Parser(private val lexer: Lexer) {
      * @return The next token
      */
     fun lookAhead(): Token {
-        while (mRead.isEmpty())
+        while (mRead.isEmpty()) {
             mRead.add(lexer.tokenize() ?: break)
+        }
         return mRead.first()
     }
 
@@ -776,7 +851,9 @@ class Parser(private val lexer: Lexer) {
      * @param type The token type to optionally consume
      */
     fun optional(type: TokenType?) {
-        if (check(type)) consume()
+        if (check(type)) {
+            consume()
+        }
     }
 
     /**

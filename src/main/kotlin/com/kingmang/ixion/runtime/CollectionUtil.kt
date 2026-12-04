@@ -26,7 +26,7 @@ class CollectionUtil private constructor() {
         }
 
         @JvmStatic
-        fun <A, B> zip(a: List<out A>, b: List<out B>, lambda: BiConsumer<A, in B>) {
+        fun <A, B> zip(a: List<A>, b: List<B>, lambda: BiConsumer<A, in B>) {
             if (a.size == b.size) {
                 val i1 = a.iterator()
                 val i2 = b.iterator()
@@ -45,11 +45,17 @@ class CollectionUtil private constructor() {
         @JvmStatic
         @SafeVarargs
         fun <T> countedSet(vararg varargs: T): Map<T, Long> =
-            varargs.groupingBy { it }.eachCount().mapValues { it.value.toLong() }
+            varargs.groupingBy {
+                it
+            }.eachCount().mapValues {
+                it.value.toLong()
+            }
 
         @JvmStatic
         fun <T> joinConjunction(collection: Collection<T>): String {
-            val strList = collection.map { it.toString() }
+            val strList = collection.map {
+                it.toString()
+            }
             return when (strList.size) {
                 0 -> ""
                 1 -> strList[0]
@@ -79,7 +85,9 @@ class CollectionUtil private constructor() {
         @JvmStatic
         fun getMethodDescriptor(parameters: List<Pair<String, IxType>>, returnType: IxType): String {
             return com.kingmang.ixion.codegen.JvmTypeLayout.methodDescriptor(
-                parameters.map { com.kingmang.ixion.typechecker.SemanticTypes.of(it.second) },
+                parameters.map {
+                    com.kingmang.ixion.typechecker.SemanticTypes.of(it.second)
+                },
                 com.kingmang.ixion.typechecker.SemanticTypes.of(returnType)
             )
         }

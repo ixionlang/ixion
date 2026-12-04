@@ -5,10 +5,10 @@ import java.util.*
 
 data class ListType(val contentType: IxType) : IxType {
     override fun equals(other: Any?): Boolean {
-        if (this === other) return true
-        if (other == null || javaClass != other.javaClass) return false
-        val listType = other as ListType
-        return contentType == listType.contentType
+        if (this === other) {
+            return true
+        }
+        return other is ListType && contentType == other.contentType
     }
 
 

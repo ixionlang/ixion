@@ -29,7 +29,9 @@ class UnknownType : IxType, Serializable {
         get() = throw RuntimeException("ALOAD on UnknownType")
 
     override val name: String
-        get() = typeName.ifEmpty { "<unknown>" }
+        get() = typeName.ifEmpty {
+            "<unknown>"
+        }
 
     override val returnOpcode: Int
         get() = Opcodes.ARETURN

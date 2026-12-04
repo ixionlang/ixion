@@ -36,7 +36,9 @@ object TypeResolver {
             return par.foundClass == IxListWrapper::class.java ||
                     par.foundClass == Any::class.java
         }
-        if (par is ExternalType && par.foundClass == Any::class.java) return arg !== BuiltInType.VOID
+        if (par is ExternalType && par.foundClass == Any::class.java) {
+            return arg !== BuiltInType.VOID
+        }
         return com.kingmang.ixion.types.TypeRelations.isAssignable(SemanticTypes.of(par), SemanticTypes.of(arg))
     }
 }

@@ -14,7 +14,9 @@ internal object HttpServerSignatures {
     }.applied(listOf(UnitType, BuiltInType.STRING))
 
     fun apply(function: DefType) {
-        check(function.name == "serve") { "Missing HTTP server signature: ${function.name}" }
+        check(function.name == "serve") {
+            "Missing HTTP server signature: ${function.name}"
+        }
         function.parameters.clear()
         function.parameters.addAll(listOf(
             "host" to BuiltInType.STRING,

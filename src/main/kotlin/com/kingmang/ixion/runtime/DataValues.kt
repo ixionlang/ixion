@@ -6,6 +6,9 @@ interface IxDataValue {
     fun ixField(index: Int): Any?
 }
 
+/** Reads a dynamically stored field and checks its expected JVM type. */
+internal inline fun <reified T : Any> IxDataValue.fieldAs(index: Int): T = ixField(index) as T
+
 class AdtValue(private val tag: String, val variant: String, fields: Array<Any?>) : IxDataValue {
     private val fields = fields.copyOf()
     override fun ixType(): String = tag

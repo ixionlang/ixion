@@ -61,14 +61,18 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     }
 
     private fun check(expression: Expression, expected: IxType? = null): IxType {
-        if (expression is AssignExpression) fail(
-            expression,
-            "assignment.expression: assignment is a statement and has no result"
-        )
+        if (expression is AssignExpression) {
+            fail(
+                expression,
+                "assignment.expression: assignment is a statement and has no result"
+            )
+        }
         val previous = expectedType
         expectedType = expected
         return try {
-            expression.accept(this).orElseGet { UnknownType() }
+            expression.accept(this).orElseGet {
+                UnknownType()
+            }
         } catch (_: CheckFailure) {
             UnknownType()
         } finally {
@@ -78,8 +82,12 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
 
     private fun resolve(node: TypeStatement): IxType = TypeSyntax.resolve(
         node,
-        { name, syntax -> currentContext.getType(name) ?: fail(syntax, "type.unknown: $name") },
-        { message -> fail(node, "type.invalid: $message") })
+        { name, syntax ->
+            currentContext.getType(name) ?: fail(syntax, "type.unknown: $name")
+        },
+        { message ->
+            fail(node, "type.invalid: $message")
+        })
 
     private fun result(expression: Expression, type: IxType): Optional<IxType> {
         expression.realType = type
@@ -87,7 +95,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     }
 
     private fun substitute(type: IxType, parameters: List<GenericType>, arguments: Map<kotlin.String, IxType>): IxType =
-        TypeSubstitution.apply(type, parameters.associateWith { arguments[it.key] ?: it })
+        TypeSubstitution.apply(type, parameters.associateWith {
+            arguments[it.key] ?: it
+        })
 
     private fun infer(
         template: IxType,
@@ -99,18 +109,25 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         when {
             template is GenericType && template in parameters -> {
                 val old = arguments[template.key]
-                if (old == null) arguments[template.key] = actual
-                else if (template.key !in fixed && SemanticTypes.of(old) != SemanticTypes.of(actual)) arguments[template.key] =
-                    common(listOf(old, actual))
+                if (old == null) {
+                    arguments[template.key] = actual
+                } else if (template.key !in fixed && SemanticTypes.of(old) != SemanticTypes.of(actual)) {
+                    arguments[template.key] =
+                        common(listOf(old, actual))
+                }
             }
 
             template is AdtType && actual is AdtType && template.declaration.id == actual.declaration.id ->
                 template.arguments.zip(actual.arguments)
-                    .forEach { infer(it.first, it.second, parameters, arguments, fixed) }
+                    .forEach {
+                        infer(it.first, it.second, parameters, arguments, fixed)
+                    }
 
             template is AppliedStructType && actual is AppliedStructType && template.declarationId == actual.declarationId ->
                 template.arguments.zip(actual.arguments)
-                    .forEach { infer(it.first, it.second, parameters, arguments, fixed) }
+                    .forEach {
+                        infer(it.first, it.second, parameters, arguments, fixed)
+                    }
 
             template is ListType && actual is ListType -> infer(
                 template.contentType,
@@ -121,11 +138,15 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             )
 
             template is TupleType && actual is TupleType -> template.elements.zip(actual.elements)
-                .forEach { infer(it.first, it.second, parameters, arguments, fixed) }
+                .forEach {
+                    infer(it.first, it.second, parameters, arguments, fixed)
+                }
 
             template is LambdaType && actual is LambdaType -> {
                 template.parameters.zip(actual.parameters)
-                    .forEach { infer(it.first.second, it.second.second, parameters, arguments, fixed) }
+                    .forEach {
+                        infer(it.first.second, it.second.second, parameters, arguments, fixed)
+                    }
                 infer(template.returnType, actual.returnType, parameters, arguments, fixed)
             }
         }
@@ -133,10 +154,16 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
 
     private fun containsParameter(type: IxType, parameters: List<GenericType>): Boolean = when (type) {
         is GenericType -> type in parameters
-        is AdtType -> type.arguments.any { containsParameter(it, parameters) }
-        is AppliedStructType -> type.arguments.any { containsParameter(it, parameters) }
+        is AdtType -> type.arguments.any {
+            containsParameter(it, parameters)
+        }
+        is AppliedStructType -> type.arguments.any {
+            containsParameter(it, parameters)
+        }
         is ListType -> containsParameter(type.contentType, parameters)
-        is TupleType -> type.elements.any { containsParameter(it, parameters) }
+        is TupleType -> type.elements.any {
+            containsParameter(it, parameters)
+        }
         is LambdaType -> type.parameters.any {
             containsParameter(
                 it.second,
@@ -144,26 +171,38 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             )
         } || containsParameter(type.returnType, parameters)
 
-        is UnionType -> type.types.any { containsParameter(it, parameters) }
+        is UnionType -> type.types.any {
+            containsParameter(it, parameters)
+        }
         else -> false
     }
 
     private fun contextual(expression: Expression): Boolean = when (expression) {
         is LiteralListExpression -> expression.entries.isEmpty()
-        is LambdaExpression -> expression.parameters.any { it.type == null }
+        is LambdaExpression -> expression.parameters.any {
+            it.type == null
+        }
         is IdentifierExpression -> (currentContext.getVariable(expression.identifier.source) as? ConstructorType)?.variant?.fields?.isEmpty() == true
         else -> false
     }
 
     private fun common(types: List<IxType>): IxType {
-        val values = types.filter { it !== NeverType }.distinctBy { SemanticTypes.of(it) }
-        if (values.isEmpty()) return NeverType
-        if (values.size == 1) return if (values.single() === BuiltInType.VOID) UnitType else values.single()
-        if (values.all { it is BuiltInType && it.isNumeric }) return values.reduce { a, b ->
-            widen(
-                a as BuiltInType,
-                b as BuiltInType
-            )!!
+        val values = types.filter {
+            it !== NeverType
+        }.distinctBy {
+            SemanticTypes.of(it)
+        }
+        if (values.isEmpty()) {
+            return NeverType
+        }
+        if (values.size == 1) {
+            return if (values.single() === BuiltInType.VOID) UnitType else values.single()
+        }
+        val builtInTypes = values.filterIsInstance<BuiltInType>()
+        if (builtInTypes.size == values.size && builtInTypes.all(BuiltInType::isNumeric)) {
+            return builtInTypes.reduce { left, right ->
+                widen(left, right)!!
+            }
         }
         return UnionType.of(values)
     }
@@ -173,7 +212,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         val expected = expectedType as? TupleType
         return result(
             expression,
-            TupleType(expression.elements.mapIndexed { i, item -> check(item, expected?.elements?.getOrNull(i)) })
+            TupleType(expression.elements.mapIndexed { i, item ->
+                check(item, expected?.elements?.getOrNull(i))
+            })
         )
     }
 
@@ -182,12 +223,18 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         val overloads = currentContext.getFunctions(expression.name.source)
         val base = variable ?: overloads.singleOrNull() ?: if (overloads.isNotEmpty()) {
             val arity = expression.types.size
-            val matching = overloads.filter { it.generics.size == arity }
-            if (matching.size == 1) matching.single() else fail(
-                expression,
-                if (matching.isEmpty()) "type.no_overload: ${expression.name.source}"
-                else "type.ambiguous_overload: ${expression.name.source}"
-            )
+            val matching = overloads.filter {
+                it.generics.size == arity
+            }
+            if (matching.size == 1) {
+                matching.single()
+            } else {
+                fail(
+                    expression,
+                    if (matching.isEmpty()) "type.no_overload: ${expression.name.source}"
+                    else "type.ambiguous_overload: ${expression.name.source}"
+                )
+            }
         } else fail(
             expression,
             "name.unknown: ${expression.name.source}"
@@ -195,18 +242,24 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         val args = expression.types.map(::resolve)
         return when (base) {
             is ConstructorType -> {
-                if (base.owner.parameters.size != args.size) fail(expression, "type.arity: ${base.name}")
+                if (base.owner.parameters.size != args.size) {
+                    fail(expression, "type.arity: ${base.name}")
+                }
                 ConstructorType(base.owner, base.variant, args)
             }
 
             is DefType -> {
-                if (base.generics.size != args.size) fail(expression, "type.arity: ${base.name}")
+                if (base.generics.size != args.size) {
+                    fail(expression, "type.arity: ${base.name}")
+                }
                 expression.resolvedTypes = args
                 base
             }
 
             is StructType -> {
-                if (base.generics.size != args.size) fail(expression, "type.arity: ${base.name}")
+                if (base.generics.size != args.size) {
+                    fail(expression, "type.arity: ${base.name}")
+                }
                 AppliedStructType(base, args)
             }
 
@@ -217,42 +270,67 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<IxType> {
         val type = appliedReference(expression)
         return if (type is ConstructorType) {
-            if (type.variant.fields.isNotEmpty()) fail(expression, "constructor.requires_arguments: ${type.name}")
+            if (type.variant.fields.isNotEmpty()) {
+                fail(expression, "constructor.requires_arguments: ${type.name}")
+            }
             result(expression, construct(expression, type, emptyList()))
         } else result(expression, type)
     }
 
     private fun construct(node: Expression, constructor: ConstructorType, args: List<Expression>): AdtType {
-        if (args.size != constructor.variant.fields.size) fail(
-            node,
-            "constructor.arity: ${constructor.name} expects ${constructor.variant.fields.size} fields"
-        )
+        if (args.size != constructor.variant.fields.size) {
+            fail(
+                node,
+                "constructor.arity: ${constructor.name} expects ${constructor.variant.fields.size} fields"
+            )
+        }
         val parameters = constructor.owner.parameters
         val arguments = linkedMapOf<kotlin.String, IxType>()
-        constructor.arguments?.let { parameters.zip(it).forEach { (p, t) -> arguments[p.key] = t } }
+        constructor.arguments?.let {
+            parameters.zip(it).forEach { (p, t) ->
+                arguments[p.key] = t
+            }
+        }
         val expected = expectedType as? AdtType
-        if (expected != null && expected.declaration.id == constructor.owner.id)
-            parameters.zip(expected.arguments).forEach { (p, t) -> arguments.putIfAbsent(p.key, t) }
+        if (expected != null && expected.declaration.id == constructor.owner.id) {
+            parameters.zip(expected.arguments).forEach { (p, t) ->
+                arguments.putIfAbsent(p.key, t)
+            }
+        }
         val fixed = arguments.keys.toSet()
-        for (i in args.indices.sortedBy { if (contextual(args[it])) 1 else 0 }) {
+        for (i in args.indices.sortedBy {
+            if (contextual(args[it])) {
+                1
+            } else {
+                0
+            }
+        }) {
             val template = constructor.variant.fields[i].second
             val anticipated = substitute(template, parameters, arguments)
-            val actual = check(args[i], anticipated.takeUnless { containsParameter(it, parameters) })
+            val actual = check(args[i], anticipated.takeUnless {
+                containsParameter(it, parameters)
+            })
             infer(template, actual, parameters, arguments, fixed)
         }
         if (parameters.any {
-                arguments[it.key] == null || arguments[it.key] is UnknownType || containsParameter(
-                    arguments.getValue(it.key),
-                    parameters
-                )
-            }) fail(node, "type.cannot_infer: ${constructor.name}; provide type arguments or an expected type")
-        val type = constructor.owner.applied(parameters.map { arguments.getValue(it.key) })
+            arguments[it.key] == null || arguments[it.key] is UnknownType || containsParameter(
+                arguments.getValue(it.key),
+                parameters
+            )
+        }) {
+            fail(node, "type.cannot_infer: ${constructor.name}; provide type arguments or an expected type")
+        }
+        val type = constructor.owner.applied(parameters.map {
+            arguments.getValue(it.key)
+        })
         for ((i, field) in type.fields(constructor.variant).withIndex()) {
             val actual = check(args[i], field.second)
-            if (!typesMatch(field.second, actual)) fail(
-                args[i],
-                "constructor.field_type: expected ${field.second}, got $actual"
-            )
+            if (!typesMatch(field.second, actual)) {
+                fail(
+                    args[i],
+                    "constructor.field_type: expected ${field.second}, got $actual"
+                )
+            }
         }
         return type
     }
@@ -261,12 +339,18 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         val type = check(expression.base) as? StructType ?: fail(expression, "update.expected_struct")
         val names = hashSetOf<kotlin.String>()
         for ((name, value) in expression.fields) {
-            if (!names.add(name.source)) fail(expression, "update.duplicate_field: ${name.source}")
-            val field = type.parameters.find { it.first == name.source } ?: fail(
+            if (!names.add(name.source)) {
+                fail(expression, "update.duplicate_field: ${name.source}")
+            }
+            val field = type.parameters.find {
+                it.first == name.source
+            } ?: fail(
                 expression,
                 "update.unknown_field: ${name.source}"
             )
-            if (!typesMatch(field.second, check(value, field.second))) fail(value, "update.field_type: ${name.source}")
+            if (!typesMatch(field.second, check(value, field.second))) {
+                fail(value, "update.field_type: ${name.source}")
+            }
         }
         return result(expression, type)
     }
@@ -294,14 +378,18 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         val rows = arrayListOf<List<CoverPattern>>()
         val results = arrayListOf<IxType>()
         val previous = currentContext
-        if (expression.branches.isEmpty() && subject !== NeverType) fail(
-            expression,
-            "match.empty: only never permits an empty case"
-        )
+        if (expression.branches.isEmpty() && subject !== NeverType) {
+            fail(
+                expression,
+                "match.empty: only never permits an empty case"
+            )
+        }
         try {
             for (branch in expression.branches) {
                 currentContext = previous
-                val plan = PatternChecker(::resolve, { previous.getType(it) }) { p, message ->
+                val plan = PatternChecker(::resolve, {
+                    previous.getType(it)
+                }) { p, message ->
                     fail(
                         p,
                         message
@@ -309,34 +397,52 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
                 }.check(branch.pattern, subject)
                 branch.plan = plan
                 val witness = PatternCoverage().witness(rows, listOf(plan.coverage), listOf(subject))
-                if (witness == null) fail(
-                    branch.pattern,
-                    "match.unreachable: branch is covered by preceding unguarded patterns"
-                )
-                for (binding in plan.bindings) branch.context.setVariableType(binding.name, binding.type)
+                if (witness == null) {
+                    fail(
+                        branch.pattern,
+                        "match.unreachable: branch is covered by preceding unguarded patterns"
+                    )
+                }
+                for (binding in plan.bindings) {
+                    branch.context.setVariableType(binding.name, binding.type)
+                }
                 currentContext = branch.context
-                if (branch.guard != null && check(branch.guard) !== BuiltInType.BOOLEAN) fail(
-                    branch.guard,
-                    "match.guard_type: expected bool"
-                )
+                if (branch.guard != null && check(branch.guard) !== BuiltInType.BOOLEAN) {
+                    fail(
+                        branch.guard,
+                        "match.guard_type: expected bool"
+                    )
+                }
                 val type = check(branch.body, expected)
-                if (expected != null && type !is UnknownType && !typesMatch(expected, type)) fail(
-                    branch.body,
-                    "match.branch_type: expected $expected, got $type"
-                )
+                if (expected != null && type !is UnknownType && !typesMatch(expected, type)) {
+                    fail(
+                        branch.body,
+                        "match.branch_type: expected $expected, got $type"
+                    )
+                }
                 results.add(type)
-                if (branch.guard == null) rows.add(listOf(plan.coverage))
+                if (branch.guard == null) {
+                    rows.add(listOf(plan.coverage))
+                }
             }
             val missing = PatternCoverage().witness(rows, listOf(CoverPattern()), listOf(subject))
-            if (missing != null) fail(expression, "match.non_exhaustive: missing ${missing.single()}")
+            if (missing != null) {
+                fail(expression, "match.non_exhaustive: missing ${missing.single()}")
+            }
         } catch (limit: IllegalStateException) {
             fail(expression, limit.message ?: "match.analysis_limit")
         } finally {
             currentContext = previous
         }
         return result(
-            expression, if (expected != null && results.any { it !== NeverType }) {
-                if (expected === BuiltInType.VOID) UnitType else expected
+            expression, if (expected != null && results.any {
+                it !== NeverType
+            }) {
+                if (expected === BuiltInType.VOID) {
+                    UnitType
+                } else {
+                    expected
+                }
             } else common(results)
         )
     }
@@ -368,8 +474,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
 
         when (expression.left) {
             is IdentifierExpression -> {
-                if (currentContext.getVariableMutability(expression.left.identifier.source) == com.kingmang.ixion.api.IxionConstant.Mutability.IMMUTABLE)
+                if (currentContext.getVariableMutability(expression.left.identifier.source) == com.kingmang.ixion.api.IxionConstant.Mutability.IMMUTABLE) {
                     fail(expression.left, "mutation.immutable_binding: ${expression.left.identifier.source}")
+                }
                 if (!typesMatch(expression.left.realType, expression.right.realType)) {
                     BadAssignmentException().send(
                         ixApi, file, expression, expression.left.identifier.source,
@@ -398,62 +505,53 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
      * @return Optional containing the result type of the binary operation
      */
     override fun visitBinaryExpr(expression: BinaryExpression): Optional<IxType> {
-        val t1 = Optional.of(check(expression.left))
-        val t2 = Optional.of(check(expression.right))
+        val leftType = check(expression.left)
+        val rightType = check(expression.right)
 
-        if (t1.isEmpty || t2.isEmpty) {
-            ImplementationException().send(ixApi, file, expression, "Types in binary expression not determined.")
-            return Optional.empty()
-        }
-
-        if (t1.get() === BuiltInType.ANY || t2.get() === BuiltInType.ANY) {
+        if (leftType === BuiltInType.ANY || rightType === BuiltInType.ANY) {
             CannotApplyOperatorException().send(
-                ixApi, file, expression, expression.operator.source, t1.get().name, t2.get().name
+                ixApi, file, expression, expression.operator.source, leftType.name, rightType.name
             )
             return Optional.empty()
         }
 
-        var totalType: IxType? = t1.get()
+        var totalType: IxType? = leftType
 
         when (expression.operator.type) {
             TokenType.ADD, TokenType.SUB, TokenType.MUL, TokenType.DIV, TokenType.MOD -> {
-                if (t1.get() is BuiltInType && t2.get() is BuiltInType) {
-                    totalType = widen(t1.get() as BuiltInType, t2.get() as BuiltInType)
+                if (leftType is BuiltInType && rightType is BuiltInType) {
+                    totalType = widen(leftType, rightType)
                 } else {
                     CannotApplyOperatorException().send(
-                        ixApi, file, expression, expression.operator.source, t1.get().name, t2.get().name
+                        ixApi, file, expression, expression.operator.source, leftType.name, rightType.name
                     )
                 }
             }
 
             TokenType.EQUAL, TokenType.NOTEQUAL, TokenType.LT, TokenType.GT, TokenType.LE, TokenType.GE -> {
-                if (t1.get() !is BuiltInType || t2.get() !is BuiltInType) fail(
-                    expression,
-                    "operator.data_comparison: structural equality is not implemented yet"
-                )
-                if (t1.get() is BuiltInType && t2.get() is BuiltInType) {
-                    if (expression.operator.type != TokenType.EQUAL && expression.operator.type != TokenType.NOTEQUAL) {
-                        val bt1 = t1.get() as BuiltInType
-                        val bt2 = t2.get() as BuiltInType
-                        if (bt1 == BuiltInType.STRING || bt2 == BuiltInType.STRING) {
-                            CannotApplyOperatorException().send(
-                                ixApi, file, expression, expression.operator.source, t1.get().name, t2.get().name
-                            )
-                        } else if (bt1 == BuiltInType.BOOLEAN || bt2 == BuiltInType.BOOLEAN) {
-                            CannotApplyOperatorException().send(
-                                ixApi, file, expression, expression.operator.source, t1.get().name, t2.get().name
-                            )
-                        }
-                    }
-                    totalType = BuiltInType.BOOLEAN
+                if (leftType !is BuiltInType || rightType !is BuiltInType) {
+                    fail(
+                        expression,
+                        "operator.data_comparison: structural equality is not implemented yet"
+                    )
                 }
+                val operator = expression.operator.type
+                val equality = operator == TokenType.EQUAL || operator == TokenType.NOTEQUAL
+                val unordered = leftType == BuiltInType.STRING || rightType == BuiltInType.STRING ||
+                    leftType == BuiltInType.BOOLEAN || rightType == BuiltInType.BOOLEAN
+                if (!equality && unordered) {
+                    CannotApplyOperatorException().send(
+                        ixApi, file, expression, expression.operator.source, leftType.name, rightType.name
+                    )
+                }
+                totalType = BuiltInType.BOOLEAN
             }
 
             TokenType.AND, TokenType.OR, TokenType.XOR -> {
-                if (t1.get() is BuiltInType && t2.get() is BuiltInType) {
-                    if (t1.get() != BuiltInType.BOOLEAN || t2.get() != BuiltInType.BOOLEAN) {
+                if (leftType is BuiltInType && rightType is BuiltInType) {
+                    if (leftType != BuiltInType.BOOLEAN || rightType != BuiltInType.BOOLEAN) {
                         CannotApplyOperatorException().send(
-                            ixApi, file, expression, expression.operator.source, t1.get().name, t2.get().name
+                            ixApi, file, expression, expression.operator.source, leftType.name, rightType.name
                         )
                     }
                     totalType = BuiltInType.BOOLEAN
@@ -463,8 +561,8 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             else -> {}
         }
 
-        expression.left.realType = t1.get()
-        expression.right.realType = t2.get()
+        expression.left.realType = leftType
+        expression.right.realType = rightType
 
         expression.realType = totalType!!
 
@@ -499,22 +597,34 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         var callee = when (val item = expression.item) {
             is IdentifierExpression -> {
                 val value = currentContext.getVariable(item.identifier.source)
-                if (value != null) value else {
+                if (value != null) {
+                    value
+                } else {
                     val candidates = currentContext.getFunctions(item.identifier.source)
-                    if (candidates.isEmpty()) fail(item, "name.unknown: ${item.identifier.source}")
-                    else if (candidates.size == 1) candidates.single()
-                    else {
+                    if (candidates.isEmpty()) {
+                        fail(item, "name.unknown: ${item.identifier.source}")
+                    } else if (candidates.size == 1) {
+                        candidates.single()
+                    } else {
                         val actual = expression.arguments.map {
-                            if (it is LambdaExpression) UnknownType() else check(it)
+                            if (it is LambdaExpression) {
+                                UnknownType()
+                            } else {
+                                check(it)
+                            }
                         }
                         val viable = candidates.filter { candidate ->
-                            if (candidate.parameters.size != actual.size) return@filter false
+                            if (candidate.parameters.size != actual.size) {
+                                return@filter false
+                            }
                             val generic = candidate.generics.mapIndexed { i, name ->
                                 GenericType(name, candidate.declarationId, i)
                             }
                             val inferred = linkedMapOf<kotlin.String, IxType>()
                             candidate.parameters.indices.forEach { i ->
-                                if (actual[i] !is UnknownType) infer(candidate.parameters[i].second, actual[i], generic, inferred)
+                                if (actual[i] !is UnknownType) {
+                                    infer(candidate.parameters[i].second, actual[i], generic, inferred)
+                                }
                             }
                             candidate.parameters.indices.all { i ->
                                 actual[i] is UnknownType || typesMatch(
@@ -522,11 +632,13 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
                                 )
                             }
                         }
-                        if (viable.size != 1) fail(
-                            expression,
-                            if (viable.isEmpty()) "call.no_overload: ${item.identifier.source}"
-                            else "call.ambiguous_overload: ${item.identifier.source}"
-                        )
+                        if (viable.size != 1) {
+                            fail(
+                                expression,
+                                if (viable.isEmpty()) "call.no_overload: ${item.identifier.source}"
+                                else "call.ambiguous_overload: ${item.identifier.source}"
+                            )
+                        }
                         viable.single()
                     }
                 }
@@ -550,13 +662,16 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             }
         }
         expression.item.realType = callee
-        if (callee is ConstructorType) return result(expression, construct(expression, callee, expression.arguments))
+        if (callee is ConstructorType) {
+            return result(expression, construct(expression, callee, expression.arguments))
+        }
         if (callee is DefType && callee.owner == "com/kingmang/ixion/modules/Prelude" && callee.name in setOf(
                 "push",
                 "pop"
             )
-        )
+        ) {
             fail(expression, "list.immutable: use std::append or pattern matching instead of ${callee.name}")
+        }
         val parameters: List<Pair<kotlin.String, IxType>>
         val returnType: IxType
         val generic: List<GenericType>
@@ -564,59 +679,94 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             is DefType -> {
                 parameters = callee.parameters
                 returnType = callee.returnType
-                generic = callee.generics.mapIndexed { i, name -> GenericType(name, callee.declarationId, i) }
+                generic = callee.generics.mapIndexed { i, name ->
+                    GenericType(name, callee.declarationId, i)
+                }
             }
 
             is StructType -> {
                 parameters = callee.parameters
                 returnType = callee
-                generic = callee.generics.mapIndexed { i, name -> GenericType(name, callee.declarationId, i) }
+                generic = callee.generics.mapIndexed { i, name ->
+                    GenericType(name, callee.declarationId, i)
+                }
             }
 
             is LambdaType -> {
-                parameters = callee.parameters; returnType = callee.returnType; generic = emptyList()
+                parameters = callee.parameters
+                returnType = callee.returnType
+                generic = emptyList()
             }
 
             else -> fail(expression, "call.not_callable: ${callee.name}")
         }
-        if (parameters.size != expression.arguments.size) fail(
-            expression,
-            "call.arity: expected ${parameters.size} arguments"
-        )
+        if (parameters.size != expression.arguments.size) {
+            fail(
+                expression,
+                "call.arity: expected ${parameters.size} arguments"
+            )
+        }
         val arguments = linkedMapOf<kotlin.String, IxType>()
         (expression.item as? TypeApplicationExpression)?.resolvedTypes?.let {
-            generic.zip(it).forEach { (p, t) -> arguments[p.key] = t }
+            generic.zip(it).forEach { (p, t) ->
+                arguments[p.key] = t
+            }
         }
-        expectedType?.takeIf { SemanticTypes.of(it) != com.kingmang.ixion.types.PrimitiveType.ANY }
-            ?.let { infer(returnType, it, generic, arguments) }
+        expectedType?.takeIf {
+            SemanticTypes.of(it) != com.kingmang.ixion.types.PrimitiveType.ANY
+        }
+            ?.let {
+                infer(returnType, it, generic, arguments)
+            }
         val fixed = arguments.keys.toSet()
-        for (i in parameters.indices.sortedBy { if (contextual(expression.arguments[it])) 1 else 0 }) {
+        for (i in parameters.indices.sortedBy {
+            if (contextual(expression.arguments[it])) {
+                1
+            } else {
+                0
+            }
+        }) {
             val anticipated = substitute(parameters[i].second, generic, arguments)
             val argument = expression.arguments[i]
             val expectation = if (argument is LambdaExpression && anticipated is LambdaType &&
-                anticipated.parameters.none { containsParameter(it.second, generic) }
+                anticipated.parameters.none {
+                    containsParameter(it.second, generic)
+                }
             ) {
-                if (containsParameter(anticipated.returnType, generic))
-                    anticipated.copy(returnType = UnknownType("<lambda-result>")) else anticipated
-            } else anticipated.takeUnless { containsParameter(it, generic) }
+                if (containsParameter(anticipated.returnType, generic)) {
+                    anticipated.copy(returnType = UnknownType("<lambda-result>"))
+                } else {
+                    anticipated
+                }
+            } else anticipated.takeUnless {
+                containsParameter(it, generic)
+            }
             val type = check(argument, expectation)
             infer(parameters[i].second, type, generic, arguments, fixed)
         }
-        if (generic.any { arguments[it.key] == null || arguments[it.key] is UnknownType }) fail(
-            expression,
-            "type.cannot_infer: ${callee.name}"
-        )
+        if (generic.any {
+            arguments[it.key] == null || arguments[it.key] is UnknownType
+        }) {
+            fail(
+                expression,
+                "type.cannot_infer: ${callee.name}"
+            )
+        }
         expression.specialization = arguments.toMap()
         for (i in parameters.indices) {
             val expected = substitute(parameters[i].second, generic, arguments)
             val actual = check(expression.arguments[i], expected)
-            if (!typesMatch(expected, actual)) fail(
-                expression.arguments[i],
-                "call.argument_type: expected $expected, got $actual"
-            )
+            if (!typesMatch(expected, actual)) {
+                fail(
+                    expression.arguments[i],
+                    "call.argument_type: expected $expected, got $actual"
+                )
+            }
         }
         val resolved = if (callee is StructType && callee !is DefType && generic.isNotEmpty())
-            AppliedStructType(callee, generic.map { arguments.getValue(it.key) }) else substitute(
+            AppliedStructType(callee, generic.map {
+                arguments.getValue(it.key)
+            }) else substitute(
             returnType,
             generic,
             arguments
@@ -654,7 +804,11 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
      * @return Optional containing the type of the expression
      */
     override fun visitExpressionStmt(statement: ExpressionStatement): Optional<IxType> {
-        if (statement.expression is AssignExpression) statement.expression.accept(this) else check(statement.expression)
+        if (statement.expression is AssignExpression) {
+            statement.expression.accept(this)
+        } else {
+            check(statement.expression)
+        }
         return Optional.of(statement.expression.realType)
     }
 
@@ -665,21 +819,21 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     override fun visitFor(statement: ForStatement): Optional<IxType> {
         currentContext = statement.block.context
 
-        val b: Optional<IxType> = statement.expression.accept(this)
-        if (b.isPresent) {
-            when (b.get()) {
+        val iterable = statement.expression.accept(this)
+        if (iterable.isPresent) {
+            when (val type = iterable.get()) {
                 BuiltInType.STRING -> currentContext.setVariableType(statement.name.source, BuiltInType.CHAR)
                 is ExternalType -> {
-                    if ((b.get() as ExternalType).foundClass!!.getName() == "java.util.Iterator") {
+                    if (type.foundClass!!.name == "java.util.Iterator") {
                         currentContext.setVariableType(statement.name.source, BuiltInType.INT)
                     }
                 }
 
                 is ListType -> {
-                    currentContext.setVariableType(statement.name.source, (b.get() as ListType).contentType)
+                    currentContext.setVariableType(statement.name.source, type.contentType)
                 }
 
-                else -> NotIterableException().send(ixApi, file, statement.expression, b.get().name)
+                else -> NotIterableException().send(ixApi, file, statement.expression, type.name)
             }
         }
 
@@ -743,7 +897,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             else "call.ambiguous_overload: ${expression.identifier.source}"
         )
         return if (type is ConstructorType) {
-            if (type.variant.fields.isNotEmpty()) fail(expression, "constructor.requires_arguments: ${type.name}")
+            if (type.variant.fields.isNotEmpty()) {
+                fail(expression, "constructor.requires_arguments: ${type.name}")
+            }
             result(expression, construct(expression, type, emptyList()))
         } else result(expression, type)
     }
@@ -753,7 +909,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
      * @return Empty optional as if statements don't produce values
      */
     override fun visitIf(statement: IfStatement): Optional<IxType> {
-        if (check(statement.condition) !== BuiltInType.BOOLEAN) fail(statement.condition, "condition.expected_bool")
+        if (check(statement.condition) !== BuiltInType.BOOLEAN) {
+            fail(statement.condition, "condition.expected_bool")
+        }
         statement.trueBlock.accept(this)
         statement.falseStatement?.accept(this)
         return Optional.empty()
@@ -764,7 +922,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     }
 
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<IxType> {
-        val expectedOption = (expectedType as? AdtType)?.takeIf { it.declaration.id == PreludeTypes.option.id }
+        val expectedOption = (expectedType as? AdtType)?.takeIf {
+            it.declaration.id == PreludeTypes.option.id
+        }
         val source = check(expression.left, expectedOption?.arguments?.single()?.let(::ListType))
         val index = check(expression.right, BuiltInType.INT)
         if (index != BuiltInType.INT) {
@@ -795,16 +955,24 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
      */
     override fun visitLiteralList(expression: LiteralListExpression): Optional<IxType> {
         val expected = expectedType as? ListType
-        if (expression.entries.isEmpty() && expected == null) fail(
-            expression,
-            "type.empty_list: provide an element type"
-        )
-        val elements = expression.entries.map { check(it, expected?.contentType) }
+        if (expression.entries.isEmpty() && expected == null) {
+            fail(
+                expression,
+                "type.empty_list: provide an element type"
+            )
+        }
+        val elements = expression.entries.map {
+            check(it, expected?.contentType)
+        }
         val content = expected?.contentType ?: common(elements)
-        for ((index, type) in elements.withIndex()) if (!typesMatch(content, type)) fail(
-            expression.entries[index],
-            "list.element_type"
-        )
+        for ((index, type) in elements.withIndex()) {
+            if (!typesMatch(content, type)) {
+                fail(
+                    expression.entries[index],
+                    "list.element_type"
+                )
+            }
+        }
         return result(expression, ListType(content))
     }
 
@@ -830,8 +998,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     override fun visitPostfixExpr(expression: PostfixExpression): Optional<IxType> {
         expression.realType = expression.expression.accept(this).get()
         val target = expression.expression as? IdentifierExpression
-        if (target != null && currentContext.getVariableMutability(target.identifier.source) == com.kingmang.ixion.api.IxionConstant.Mutability.IMMUTABLE)
+        if (target != null && currentContext.getVariableMutability(target.identifier.source) == com.kingmang.ixion.api.IxionConstant.Mutability.IMMUTABLE) {
             fail(expression, "mutation.immutable_binding: ${target.identifier.source}")
+        }
 
         if (expression.expression !is IdentifierExpression ||
             !(expression.realType is BuiltInType && expression.realType.isNumeric)
@@ -855,7 +1024,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         val type = check(expression.right)
         if (expression.operator.type == TokenType.NOT && type !== BuiltInType.BOOLEAN ||
             expression.operator.type != TokenType.NOT && !type.isNumeric
-        ) fail(expression, "operator.prefix_type")
+        ) {
+            fail(expression, "operator.prefix_type")
+        }
         return result(expression, type)
     }
 
@@ -926,20 +1097,29 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
             if (type == null || type is DefType || type is ConstructorType || type is StructType && previous.getType(
                     name
                 ) === type
-            ) null
-            else name to type
+            ) {
+                null
+            } else {
+                name to type
+            }
         }
-        for ((name, type) in expression.captures) context.addVariable(name, type)
+        for ((name, type) in expression.captures) {
+            context.addVariable(name, type)
+        }
         val function = DefType("#lambda", parameters)
         function.returnType = returnType
-        if (inferResult) inferredLambdaReturns[function] = arrayListOf()
+        if (inferResult) {
+            inferredLambdaReturns[function] = arrayListOf()
+        }
         functionStack.push(function)
         currentContext = context
         try {
             expression.body.accept(this)
             if (inferResult) {
                 val returns = inferredLambdaReturns.remove(function)!!
-                if (!ControlFlow.exits(expression.body)) returns.add(UnitType)
+                if (!ControlFlow.exits(expression.body)) {
+                    returns.add(UnitType)
+                }
                 returnType = common(returns)
                 function.returnType = returnType
                 // Recheck with the joined result, so returned literals and nested constructors
@@ -947,10 +1127,12 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
                 expression.body.accept(this)
             }
             if (!ControlFlow.exits(expression.body)) {
-                if (SemanticTypes.of(returnType) != com.kingmang.ixion.types.PrimitiveType.UNIT) fail(
-                    expression,
-                    "lambda.missing_return"
-                )
+                if (SemanticTypes.of(returnType) != com.kingmang.ixion.types.PrimitiveType.UNIT) {
+                    fail(
+                        expression,
+                        "lambda.missing_return"
+                    )
+                }
                 expression.body.statements.add(
                     ReturnStatement(
                         expression.position,
@@ -975,19 +1157,24 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
      * @return Empty optional as return statements don't produce values
      */
     override fun visitReturnStmt(statement: ReturnStatement): Optional<IxType> {
-        if (functionStack.isEmpty()) fail(statement, "return.outside_function")
+        if (functionStack.isEmpty()) {
+            fail(statement, "return.outside_function")
+        }
         val function = functionStack.peek()
         val inferred = inferredLambdaReturns[function]
         val actual = check(statement.expression!!, if (inferred == null) function.returnType else null)
-        if (inferred != null) inferred.add(actual)
-        else if (!typesMatch(function.returnType, actual)) ReturnTypeMismatchException().send(
-            ixApi,
-            file,
-            statement,
-            function.name,
-            function.returnType.name,
-            actual.name
-        )
+        if (inferred != null) {
+            inferred.add(actual)
+        } else if (!typesMatch(function.returnType, actual)) {
+            ReturnTypeMismatchException().send(
+                ixApi,
+                file,
+                statement,
+                function.name,
+                function.returnType.name,
+                actual.name
+            )
+        }
         function.hasReturn2 = true
         return Optional.empty()
     }
@@ -1007,7 +1194,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
     override fun visitUnionType(statement: UnionTypeStatement): Optional<IxType> {
         val union = UnionType.of(
             statement.types.stream()
-                .map<IxType?> { type: TypeStatement? -> type!!.accept(this).orElseThrow() }
+                .map<IxType?> { type: TypeStatement? ->
+                    type!!.accept(this).orElseThrow()
+                }
                 .collect(Collectors.toSet())
         )
         return Optional.of(union)
@@ -1036,7 +1225,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         childEnvironment.parent = currentContext
 
         currentContext = childEnvironment
-        if (check(statement.condition) !== BuiltInType.BOOLEAN) fail(statement.condition, "condition.expected_bool")
+        if (check(statement.condition) !== BuiltInType.BOOLEAN) {
+            fail(statement.condition, "condition.expected_bool")
+        }
 
         statement.block.accept(this)
 
@@ -1062,7 +1253,9 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         var result = result
         for (identifier in expr.identifiers) {
             val foundField: Optional<Pair<kotlin.String, IxType>> = pointer.parameters.stream()
-                .filter(Predicate { i: Pair<kotlin.String, IxType> -> i.first == identifier.identifier.source })
+                .filter(Predicate { i: Pair<kotlin.String, IxType> ->
+                    i.first == identifier.identifier.source
+                })
                 .findAny()
             if (foundField.isPresent) {
                 val pointerCandidate = foundField.get().second

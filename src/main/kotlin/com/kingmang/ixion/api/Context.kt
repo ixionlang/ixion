@@ -13,7 +13,6 @@ class Context {
     private val types = LinkedMap<String, IxType>()
     private val mutability: MutableMap<String?, Mutability?> = HashMap()
 
-    @JvmField
     var parent: Context? = null
 
     fun addVariable(name: String, type: IxType?) {
@@ -22,7 +21,9 @@ class Context {
     }
 
     fun addFunction(name: String, type: com.kingmang.ixion.runtime.DefType) {
-        functions.getOrPut(name) { arrayListOf() }.add(type)
+        functions.getOrPut(name) {
+            arrayListOf()
+        }.add(type)
     }
 
     fun getFunctions(name: String): List<com.kingmang.ixion.runtime.DefType> =
@@ -55,25 +56,18 @@ class Context {
         return when {
             variables.containsKey(name) -> variables[name]
             functions[name]?.size == 1 -> functions[name]?.single()
-            parent != null -> parent!!.getVariable(name)
-            else -> null
+            else -> parent?.getVariable(name)
         }
     }
 
     fun getVariableMutability(name: String): Mutability? {
         return when {
             mutability[name] != null -> mutability[name]
-            parent != null -> parent!!.getVariableMutability(name)
-            else -> null
+            else -> parent?.getVariableMutability(name)
         }
     }
 
-    inline fun <reified T> getVariableTyped(name: String): T? {
-        val v = getVariable(name)
-        if (T::class.isInstance(v))
-            return v as T
-        return null
-    }
+    inline fun <reified T> getVariableTyped(name: String): T? = getVariable(name) as? T
 
     fun setVariableMutability(name: String, m: Mutability?) {
         if (mutability[name] != null) {
@@ -84,8 +78,8 @@ class Context {
     fun setVariableType(name: String, type: IxType?) {
         if (variables.containsKey(name)) {
             variables[name] = type
-        } else if (parent != null) {
-            parent!!.setVariableType(name, type)
+        } else {
+            parent?.setVariableType(name, type)
         }
     }
 }

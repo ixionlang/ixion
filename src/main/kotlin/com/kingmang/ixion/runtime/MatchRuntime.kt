@@ -27,12 +27,16 @@ object MatchRuntime {
                 (plan.tag < 0 || value.ixType() == tags[plan.tag]) &&
                 (plan.kind != "adt" || value is AdtValue && value.variant == plan.variant) &&
                 (plan.kind != "tuple" || value is TupleValue) &&
-                plan.fields.indices.all { test(value.ixField(it), plan.fields[it], tags) }
+                plan.fields.indices.all {
+                    test(value.ixField(it), plan.fields[it], tags)
+                }
 
         is PatternTest.Sequence -> {
             val list = value as? CollectionUtil.IxListWrapper
             list != null && (if (plan.rest == null) list.size() == plan.elements.size else list.size() >= plan.elements.size) &&
-                    plan.elements.indices.all { test(list.element(it), plan.elements[it], tags) } &&
+                    plan.elements.indices.all {
+                        test(list.element(it), plan.elements[it], tags)
+                    } &&
                     (plan.rest == null || test(tail(value, plan.elements.size), plan.rest, tags))
         }
     }
@@ -40,7 +44,9 @@ object MatchRuntime {
     @JvmStatic
     fun extract(value: Any?, path: String): Any? {
         var result = value
-        if (path.isEmpty()) return result
+        if (path.isEmpty()) {
+            return result
+        }
         for (part in path.split('.')) {
             val index = part.substring(1).toInt()
             result = when (part.first()) {
@@ -61,13 +67,22 @@ object MatchRuntime {
     @JvmStatic
     fun typeTag(value: Any?): String = when (value) {
         is IxDataValue -> value.ixType()
-        is Int -> "int"; is Char -> "char"; is Float -> "float"; is Double -> "double"
-        is Boolean -> "bool"; is String -> "string"; UnitValue -> "unit"
+        is Int -> "int"
+        is Char -> "char"
+        is Float -> "float"
+        is Double -> "double"
+        is Boolean -> "bool"
+        is String -> "string"
+        UnitValue -> "unit"
         is CollectionUtil.IxListWrapper -> value.name.lowercase().let {
-            if (value.name in setOf("INT", "FLOAT", "DOUBLE", "CHAR", "BOOLEAN", "STRING")) it.replace(
-                "boolean",
-                "bool"
-            ) else value.name
+            if (value.name in setOf("INT", "FLOAT", "DOUBLE", "CHAR", "BOOLEAN", "STRING")) {
+                it.replace(
+                    "boolean",
+                    "bool"
+                )
+            } else {
+                value.name
+            }
         } + "[]"
 
         else -> if (value == null) "<null>" else FunctionTags.signature(value) ?: value.javaClass.name

@@ -128,8 +128,12 @@ enum class TokenType {
 
         init {
             for (tokenType in entries) {
-                tokenType.representation?.let { matcher[it] = tokenType }
-                tokenType.alternate?.let { matcher[it] = tokenType }
+                tokenType.representation?.let {
+                    matcher[it] = tokenType
+                }
+                tokenType.alternate?.let {
+                    matcher[it] = tokenType
+                }
             }
         }
 

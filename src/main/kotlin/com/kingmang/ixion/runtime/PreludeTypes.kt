@@ -11,8 +11,12 @@ object PreludeTypes {
         variants: (List<GenericType>) -> List<AdtVariant>
     ): AdtDeclaration {
         val id = DeclarationId("<prelude>", name, DeclarationKind.ADT)
-        val parameters = names.mapIndexed { i, parameter -> GenericType(parameter, id, i) }
-        return AdtDeclaration(id, parameters).also { it.variants.addAll(variants(parameters)) }
+        val parameters = names.mapIndexed { i, parameter ->
+            GenericType(parameter, id, i)
+        }
+        return AdtDeclaration(id, parameters).also {
+            it.variants.addAll(variants(parameters))
+        }
     }
 
     val option = declaration("Option", listOf("T")) { p ->

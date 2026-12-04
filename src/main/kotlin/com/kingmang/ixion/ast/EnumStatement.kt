@@ -10,7 +10,9 @@ class EnumStatement(
     val name: Token,
     val values: MutableList<Token?>?,
     val generics: List<Token> = emptyList(),
-    val variants: List<VariantDeclaration> = values.orEmpty().filterNotNull().map { VariantDeclaration(it, emptyList()) }
+    val variants: List<VariantDeclaration> = values.orEmpty().filterNotNull().map {
+        VariantDeclaration(it, emptyList())
+    }
 ) : Statement(pos), PublicAccess {
     override fun <R> accept(visitor: StatementVisitor<R>): R {
         return visitor.visitEnum(this)

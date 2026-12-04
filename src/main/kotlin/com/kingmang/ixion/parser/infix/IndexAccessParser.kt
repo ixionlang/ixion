@@ -12,7 +12,9 @@ class IndexAccessParser : InfixParselet {
         if (left is IdentifierExpression && parser.isTypeApplication()) {
             // '[' has already been consumed by the Pratt loop.
             val types = arrayListOf(parser.parseUnion())
-            while (parser.match(TokenType.COMMA) && !parser.check(TokenType.RBRACK)) types.add(parser.parseUnion())
+            while (parser.match(TokenType.COMMA) && !parser.check(TokenType.RBRACK)) {
+                types.add(parser.parseUnion())
+            }
             parser.consume(TokenType.RBRACK, "Expected ']' after type arguments.")
             var name = left.identifier
             if (parser.match(TokenType.MODULE)) {
