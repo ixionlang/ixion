@@ -12,10 +12,10 @@ import com.kingmang.ixion.api.IxionConstant.ListWrapperType
 import com.kingmang.ixion.api.IxionConstant.ObjectType
 import com.kingmang.ixion.api.IxionConstant.PublicStatic
 import com.kingmang.ixion.ast.*
-import com.kingmang.ixion.exception.IdentifierNotFoundException
 import com.kingmang.ixion.exception.ImplementationException
 import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
+import com.kingmang.ixion.matching.PatternTest
 import com.kingmang.ixion.runtime.*
 import com.kingmang.ixion.runtime.BuiltInType.Companion.getFromToken
 import com.kingmang.ixion.runtime.BuiltInType.Companion.widenings
@@ -24,14 +24,12 @@ import com.kingmang.ixion.typechecker.Coercions
 import com.kingmang.ixion.typechecker.TypeTags
 import com.kingmang.ixion.typechecker.TagExpression
 import com.kingmang.ixion.typechecker.SemanticTypes
-import org.apache.commons.io.FilenameUtils
 import org.apache.commons.lang3.NotImplementedException
 import org.objectweb.asm.*
 import org.objectweb.asm.commons.GeneratorAdapter
 import org.objectweb.asm.commons.Method
 import java.io.File
 import java.util.*
-import java.util.function.BiConsumer
 
 class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFile, cw: ClassWriter) :
     Visitor<Optional<ClassWriter>> {
@@ -321,46 +319,59 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
     }
 
     override fun visitCaseExpression(expression: CaseExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
         val function = functionStack.peek()
+        val ga = function.ga!!
+        val branchLabels = List(expression.branches.size) { Label() }
+        val noMatch = Label()
+        val keys = caseKeys(expression)
         expression.subject.accept(this)
-        box(expression.subject.realType)
-        val subject = ga.newLocal(ObjectType)
-        ga.storeLocal(subject)
+        val boxedSubject = if (keys == null) {
+            box(expression.subject.realType)
+            ga.newLocal(ObjectType).also { ga.storeLocal(it) }
+        } else {
+            val sortedIndices = keys.indices.sortedBy { keys[it] }
+            ga.visitLookupSwitchInsn(
+                branchLabels.last(),
+                sortedIndices.map { keys[it] }.toIntArray(),
+                sortedIndices.map { branchLabels[it] }.toTypedArray()
+            )
+            null
+        }
         val result =
             if (expression.realType === NeverType) -1 else ga.newLocal(Type.getType(expression.realType.descriptor))
         val end = Label()
         val previousContext = currentContext
         val previousLocals = HashMap(function.localMap)
-        for (branch in expression.branches) {
-            val next = Label()
-            val plan = branch.plan!!
-            ga.loadLocal(subject)
-            ga.push(plan.encoded)
-            emitTags(plan.tags)
-            ga.invokeStatic(
-                Type.getType(MatchRuntime::class.java),
-                Method("matches", "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;)Z")
-            )
-            ga.ifZCmp(GeneratorAdapter.EQ, next)
+        for ((index, branch) in expression.branches.withIndex()) {
+            ga.mark(branchLabels[index])
             currentContext = branch.context
-            for (binding in plan.bindings) {
-                ga.loadLocal(subject)
-                ga.push(binding.path)
+            if (boxedSubject != null) {
+                val next = branchLabels.getOrElse(index + 1) { noMatch }
+                val plan = branch.plan!!
+                ga.loadLocal(boxedSubject)
+                ga.push(plan.encoded)
+                emitTags(plan.tags)
                 ga.invokeStatic(
                     Type.getType(MatchRuntime::class.java),
-                    Method("extract", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;")
+                    Method("matches", "(Ljava/lang/Object;Ljava/lang/String;[Ljava/lang/String;)Z")
                 )
-                fromObject(binding.type)
-                val local =
-                    ga.newLocal(Type.getType(binding.type.descriptor))
-                ga.storeLocal(local)
-                function.localMap[binding.name] =
-                local
-            }
-            if (branch.guard != null) {
-                branch.guard.accept(this)
                 ga.ifZCmp(GeneratorAdapter.EQ, next)
+                for (binding in plan.bindings) {
+                    ga.loadLocal(boxedSubject)
+                    ga.push(binding.path)
+                    ga.invokeStatic(
+                        Type.getType(MatchRuntime::class.java),
+                        Method("extract", "(Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;")
+                    )
+                    fromObject(binding.type)
+                    val local = ga.newLocal(Type.getType(binding.type.descriptor))
+                    ga.storeLocal(local)
+                    function.localMap[binding.name] = local
+                }
+                if (branch.guard != null) {
+                    branch.guard.accept(this)
+                    ga.ifZCmp(GeneratorAdapter.EQ, next)
+                }
             }
             branch.body.accept(this)
             if (branch.body.realType !== NeverType) {
@@ -368,20 +379,38 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                 ga.storeLocal(result)
                 ga.goTo(end)
             }
-            ga.mark(next)
             function.localMap.clear()
             function.localMap.putAll(previousLocals)
         }
-        ga.throwException(
-            Type.getType(IllegalStateException::class.java),
-            "Unreachable: checked case has no matching branch"
-        )
+        if (boxedSubject != null) {
+            ga.mark(noMatch)
+            ga.throwException(
+                Type.getType(IllegalStateException::class.java),
+                "Unreachable: checked case has no matching branch"
+            )
+        }
         ga.mark(end)
         if (result >= 0) {
             ga.loadLocal(result)
         }
         currentContext = previousContext
         return Optional.empty()
+    }
+
+    //TODO : rename method
+    private fun caseKeys(expression: CaseExpression): List<Int>? {
+        val branches = expression.branches
+        if (expression.subject.realType !== BuiltInType.INT || branches.size < 2 ||
+            branches.last().pattern !is WildcardPattern || branches.any { it.guard != null }
+        ) {
+            return null
+        }
+        val keys = branches.dropLast(1).map { branch ->
+            val literal = branch.plan!!.test as? PatternTest.Literal ?: return null
+            if (literal.kind != "int") return null
+            literal.text.toInt()
+        }
+        return keys.takeIf { it.toSet().size == it.size }
     }
 
     override fun visit(statement: Statement): Optional<ClassWriter> {

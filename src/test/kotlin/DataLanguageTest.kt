@@ -4,6 +4,11 @@ import com.kingmang.ixion.exception.IxException.CompilerError
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Label
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes.ASM9
 import java.net.URLClassLoader
 import java.lang.reflect.Modifier.isFinal as javaModifierFinal
 import java.lang.reflect.Modifier.isPrivate as javaModifierPrivate
@@ -113,6 +118,55 @@ class DataLanguageTest {
     @Test fun recursive_adt_and_nested_case() {
         execute(Files.readString(Path.of("src/test/resources/conformance/valid/recursive-adt.ix")), "3")
     }
+
+    @Test fun integer_case_uses_lookup_switch_and_preserves_guarded_matching() {
+        val root = project("""
+            use <std>
+            def subject(x: int): int { std::println(x) return x }
+            def describe(x: int): string {
+                return case subject(x) {
+                    20 => { return "twenty" },
+                    10 => "ten",
+                    _ => "other",
+                }
+            }
+            def guarded(x: int, enabled: bool): string {
+                return case x {
+                    10 if enabled => "guarded",
+                    10 => "ten",
+                    _ => "other",
+                }
+            }
+            def main() {
+                std::println(describe(10))
+                std::println(describe(20))
+                std::println(describe(99))
+                std::println(guarded(10, true))
+                std::println(guarded(10, false))
+            }
+        """)
+        val name = compile(root, java = false)
+        val output = root.resolve(".out")
+        val switches = mutableMapOf<String, List<Int>>()
+        val bytecode = Files.readAllBytes(output.resolve("program.class"))
+        ClassReader(bytecode).accept(object : ClassVisitor(ASM9) {
+            override fun visitMethod(
+                access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?
+            ): MethodVisitor = object : MethodVisitor(ASM9) {
+                override fun visitLookupSwitchInsn(dflt: Label, keys: IntArray, labels: Array<out Label>) {
+                    switches[name] = keys.toList()
+                }
+            }
+        }, 0)
+        assertEquals(mapOf("_describe" to listOf(10, 20)), switches)
+        URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader).use { loader ->
+            CombinedOutputCapture().use { capture ->
+                loader.loadClass(name).getMethod("main", Array<String>::class.java).invoke(null, emptyArray<String>() as Any)
+                assertEquals("10\nten\n20\ntwenty\n99\nother\nguarded\nten", capture.output!!.trim())
+            }
+        }
+    }
+
     @Test fun option_result_generic_constructors_and_nested_patterns() {
         execute("""
             use <std>
