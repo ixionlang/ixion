@@ -21,6 +21,7 @@ import com.kingmang.ixion.runtime.BuiltInType.Companion.getFromToken
 import com.kingmang.ixion.runtime.BuiltInType.Companion.widenings
 import com.kingmang.ixion.typechecker.TypeResolver
 import com.kingmang.ixion.typechecker.Coercions
+import com.kingmang.ixion.typechecker.ControlFlow
 import com.kingmang.ixion.typechecker.TypeTags
 import com.kingmang.ixion.typechecker.TagExpression
 import com.kingmang.ixion.typechecker.SemanticTypes
@@ -305,7 +306,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         val previous = currentContext
         currentContext = expression.block.context
         expression.block.accept(this)
-        if (expression.realType !== NeverType) {
+        if (!ControlFlow.exits(expression.block)) {
             if (expression.result == null) {
                 visitUnit(UnitExpression(expression.position!!))
             } else {

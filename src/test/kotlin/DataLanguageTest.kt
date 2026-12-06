@@ -1,6 +1,7 @@
 import com.kingmang.ixion.CombinedOutputCapture
 import com.kingmang.ixion.api.IxApi
 import com.kingmang.ixion.exception.IxException.CompilerError
+import com.kingmang.ixion.runtime.IxionExitException
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -10,6 +11,7 @@ import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes.ASM9
 import java.net.URLClassLoader
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier.isFinal as javaModifierFinal
 import java.lang.reflect.Modifier.isPrivate as javaModifierPrivate
 import java.nio.file.Files
@@ -164,6 +166,29 @@ class DataLanguageTest {
                 loader.loadClass(name).getMethod("main", Array<String>::class.java).invoke(null, emptyArray<String>() as Any)
                 assertEquals("10\nten\n20\ntwenty\n99\nother\nguarded\nten", capture.output!!.trim())
             }
+        }
+    }
+
+    @Test fun integer_lookup_switch_preserves_a_never_default_expression() {
+        val root = project("""
+            use <std>
+            def choose(x: int): int {
+                return case x {
+                    20 => 2,
+                    10 => 1,
+                    _ => std::panic("no matching key"),
+                }
+            }
+            def main() {}
+        """)
+        val name = compile(root, java = false)
+        val output = root.resolve(".out")
+        URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader).use { loader ->
+            val choose = loader.loadClass(name).getMethod("_choose", Int::class.javaPrimitiveType)
+            assertEquals(1, choose.invoke(null, 10))
+            val thrown = assertThrows(InvocationTargetException::class.java) { choose.invoke(null, 30) }
+            val panic = assertInstanceOf(IxionExitException::class.java, thrown.cause)
+            assertTrue(panic.message.orEmpty().contains("panic: no matching key"))
         }
     }
 
