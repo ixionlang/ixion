@@ -728,7 +728,11 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                     }
                 }
                 ga.invokeInterface(Type.getType(callee.descriptor), Method("apply", callee.erasedApplyDescriptor()))
-                if (callee.returnType === BuiltInType.VOID || callee.returnType === UnitType) {
+                if (callee.returnType === NeverType) {
+                    ga.pop()
+                    ga.visitInsn(Opcodes.ACONST_NULL)
+                    ga.throwException()
+                } else if (callee.returnType === BuiltInType.VOID || callee.returnType === UnitType) {
                     ga.pop()
                     visitUnit(UnitExpression(expression.position!!))
                 } else {

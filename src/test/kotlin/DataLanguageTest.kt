@@ -192,6 +192,29 @@ class DataLanguageTest {
         }
     }
 
+    @Test fun integer_lookup_switch_preserves_a_never_lambda_arm() {
+        val root = project("""
+            use <std>
+            def choose(x: int, stop: () => never): int {
+                return case x { 1 => stop(), _ => 2, }
+            }
+            def run(x: int): int {
+                let stop: () => never = lambda (): never { std::panic("lambda stop") }
+                return choose(x, stop)
+            }
+            def main() {}
+        """)
+        val name = compile(root, java = false)
+        val output = root.resolve(".out")
+        URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader).use { loader ->
+            val run = loader.loadClass(name).getMethod("_run", Int::class.javaPrimitiveType)
+            assertEquals(2, run.invoke(null, 0))
+            val thrown = assertThrows(InvocationTargetException::class.java) { run.invoke(null, 1) }
+            val panic = assertInstanceOf(IxionExitException::class.java, thrown.cause)
+            assertTrue(panic.message.orEmpty().contains("panic: lambda stop"))
+        }
+    }
+
     @Test fun option_result_generic_constructors_and_nested_patterns() {
         execute("""
             use <std>
