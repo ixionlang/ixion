@@ -1,0 +1,49 @@
+use <std>
+
+type Order = struct {
+    item: string,
+    quantity: int,
+    unit_price: int,
+}
+
+type Receipt = struct {
+    item: string,
+    quantity: int,
+    total: int,
+}
+
+def checkout(order: Order): Result[Receipt, string] {
+    if order.quantity <= 0 {
+        return Result::Err("Quantity must be positive")
+    }
+    if order.unit_price <= 0 {
+        return Result::Err("Unit price must be positive")
+    }
+
+    return Result::Ok(Receipt(
+        order.item,
+        order.quantity,
+        order.quantity * order.unit_price
+    ))
+}
+
+def print_receipt(result: Result[Receipt, string]) {
+    case result {
+        Result::Ok(receipt) => {
+            std::println("Order accepted: " + receipt.item)
+            std::println("Quantity: " + receipt.quantity)
+            std::println("Total: " + receipt.total)
+        },
+        Result::Err(message) => {
+            std::println("Order rejected: " + message)
+        },
+    }
+}
+
+def main() {
+    let valid_order = Order("Notebook", 3, 12)
+    let invalid_order = Order("Pen", 0, 2)
+
+    print_receipt(checkout(valid_order))
+    print_receipt(checkout(invalid_order))
+}
