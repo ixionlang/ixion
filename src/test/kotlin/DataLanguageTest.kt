@@ -1,10 +1,17 @@
 import com.kingmang.ixion.CombinedOutputCapture
 import com.kingmang.ixion.api.IxApi
 import com.kingmang.ixion.exception.IxException.CompilerError
+import com.kingmang.ixion.runtime.IxionExitException
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.objectweb.asm.ClassReader
+import org.objectweb.asm.ClassVisitor
+import org.objectweb.asm.Label
+import org.objectweb.asm.MethodVisitor
+import org.objectweb.asm.Opcodes.ASM9
 import java.net.URLClassLoader
+import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier.isFinal as javaModifierFinal
 import java.lang.reflect.Modifier.isPrivate as javaModifierPrivate
 import java.nio.file.Files
@@ -113,6 +120,101 @@ class DataLanguageTest {
     @Test fun recursive_adt_and_nested_case() {
         execute(Files.readString(Path.of("src/test/resources/conformance/valid/recursive-adt.ix")), "3")
     }
+
+    @Test fun integer_case_uses_lookup_switch_and_preserves_guarded_matching() {
+        val root = project("""
+            use <std>
+            def subject(x: int): int { std::println(x) return x }
+            def describe(x: int): string {
+                return case subject(x) {
+                    20 => { return "twenty" },
+                    10 => "ten",
+                    _ => "other",
+                }
+            }
+            def guarded(x: int, enabled: bool): string {
+                return case x {
+                    10 if enabled => "guarded",
+                    10 => "ten",
+                    _ => "other",
+                }
+            }
+            def main() {
+                std::println(describe(10))
+                std::println(describe(20))
+                std::println(describe(99))
+                std::println(guarded(10, true))
+                std::println(guarded(10, false))
+            }
+        """)
+        val name = compile(root, java = false)
+        val output = root.resolve(".out")
+        val switches = mutableMapOf<String, List<Int>>()
+        val bytecode = Files.readAllBytes(output.resolve("program.class"))
+        ClassReader(bytecode).accept(object : ClassVisitor(ASM9) {
+            override fun visitMethod(
+                access: Int, name: String, descriptor: String, signature: String?, exceptions: Array<out String>?
+            ): MethodVisitor = object : MethodVisitor(ASM9) {
+                override fun visitLookupSwitchInsn(dflt: Label, keys: IntArray, labels: Array<out Label>) {
+                    switches[name] = keys.toList()
+                }
+            }
+        }, 0)
+        assertEquals(mapOf("_describe" to listOf(10, 20)), switches)
+        URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader).use { loader ->
+            CombinedOutputCapture().use { capture ->
+                loader.loadClass(name).getMethod("main", Array<String>::class.java).invoke(null, emptyArray<String>() as Any)
+                assertEquals("10\nten\n20\ntwenty\n99\nother\nguarded\nten", capture.output!!.trim())
+            }
+        }
+    }
+
+    @Test fun integer_lookup_switch_preserves_a_never_default_expression() {
+        val root = project("""
+            use <std>
+            def choose(x: int): int {
+                return case x {
+                    20 => 2,
+                    10 => 1,
+                    _ => std::panic("no matching key"),
+                }
+            }
+            def main() {}
+        """)
+        val name = compile(root, java = false)
+        val output = root.resolve(".out")
+        URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader).use { loader ->
+            val choose = loader.loadClass(name).getMethod("_choose", Int::class.javaPrimitiveType)
+            assertEquals(1, choose.invoke(null, 10))
+            val thrown = assertThrows(InvocationTargetException::class.java) { choose.invoke(null, 30) }
+            val panic = assertInstanceOf(IxionExitException::class.java, thrown.cause)
+            assertTrue(panic.message.orEmpty().contains("panic: no matching key"))
+        }
+    }
+
+    @Test fun integer_lookup_switch_preserves_a_never_lambda_arm() {
+        val root = project("""
+            use <std>
+            def choose(x: int, stop: () => never): int {
+                return case x { 1 => stop(), _ => 2, }
+            }
+            def run(x: int): int {
+                let stop: () => never = lambda (): never { std::panic("lambda stop") }
+                return choose(x, stop)
+            }
+            def main() {}
+        """)
+        val name = compile(root, java = false)
+        val output = root.resolve(".out")
+        URLClassLoader(arrayOf(output.toUri().toURL()), javaClass.classLoader).use { loader ->
+            val run = loader.loadClass(name).getMethod("_run", Int::class.javaPrimitiveType)
+            assertEquals(2, run.invoke(null, 0))
+            val thrown = assertThrows(InvocationTargetException::class.java) { run.invoke(null, 1) }
+            val panic = assertInstanceOf(IxionExitException::class.java, thrown.cause)
+            assertTrue(panic.message.orEmpty().contains("panic: lambda stop"))
+        }
+    }
+
     @Test fun option_result_generic_constructors_and_nested_patterns() {
         execute("""
             use <std>
