@@ -1,0 +1,6 @@
+use <prelude>
+
+def main(){
+    print("Hello World")
+}
+
