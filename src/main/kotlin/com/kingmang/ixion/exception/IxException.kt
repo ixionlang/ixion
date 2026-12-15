@@ -27,8 +27,9 @@ abstract class IxException protected constructor(
             }
             val limit = 3
 
-            val lines = Files.lines(file.toPath())
-            val selection = lines.skip(line.toLong()).limit(limit.toLong()).toList()
+            val selection = Files.lines(file.toPath()).use { lines ->
+    lines.skip(line.toLong()).limit(limit.toLong()).toList()
+}
 
             val startLine = line
             val endLine = line + limit
