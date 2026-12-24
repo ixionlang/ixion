@@ -8,7 +8,7 @@ Multi-paradigm compiled programming language for the jvm platform.
 Specification: [Русский](spec/specification.ru.md) ·
 [English](spec/specification.en.md)
 
-Docs: [Русский](docs/ru.md)
+Docs: [Русский](docs/ru.md) · [English](docs/en.md)
 
 
 ### Build from source
