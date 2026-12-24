@@ -13,12 +13,15 @@ import javax.tools.ToolProvider
 class DocumentationExamplesTest {
     @TempDir lateinit var temporary: Path
 
-    @TestFactory fun beginner_guide_examples(): List<DynamicTest> {
-        val guide = Files.readString(Path.of("docs/ru.md"))
+    @TestFactory fun beginner_guide_examples(): List<DynamicTest> =
+        guideExamples("ru", "Вывод") + guideExamples("en", "Output")
+
+    private fun guideExamples(language: String, outputLabel: String): List<DynamicTest> {
+        val guide = Files.readString(Path.of("docs/$language.md"))
         val modules = Regex("<!-- ixion-module: ([\\w/-]+) -->\\s*```ixion\\n(.*?)\\n```", RegexOption.DOT_MATCHES_ALL)
             .findAll(guide).associate { it.groupValues[1] to it.groupValues[2] }
         val examples = Regex(
-            "<!-- ixion-example: ([\\w-]+) -->\\s*```ixion\\n(.*?)\\n```\\s*Вывод:\\s*```text\\n(.*?)\\n```",
+            "<!-- ixion-example: ([\\w-]+) -->\\s*```ixion\\n(.*?)\\n```\\s*$outputLabel:\\s*```text\\n(.*?)\\n```",
             RegexOption.DOT_MATCHES_ALL
         ).findAll(guide).toList()
         val markers = Regex("<!-- ixion-example: ([\\w-]+) -->").findAll(guide).count()
@@ -30,7 +33,7 @@ class DocumentationExamplesTest {
         return examples.flatMap { example ->
             listOf(false, true).map { java ->
                 val name = example.groupValues[1]
-                DynamicTest.dynamicTest("$name / ${if (java) "Java" else "ASM"}") {
+                DynamicTest.dynamicTest("$language / $name / ${if (java) "Java" else "ASM"}") {
                     val root = Files.createTempDirectory(temporary, name)
                     Files.writeString(root.resolve("program.ix"), example.groupValues[2])
                     modules.forEach { (module, code) ->

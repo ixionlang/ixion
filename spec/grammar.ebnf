@@ -1,87 +1,45 @@
-module              = { use_decl | declaration } EOF ;
-use_decl            = "use" "<" IDENT { "/" IDENT } ">" ;
-declaration         = [ "pub" ] ( type_decl | function_decl | module_binding_decl ) ;
+(* Ixion syntax overview. See the specification for literals and precedence.
+   [x] means optional, {x} means zero or more. ID is an identifier.
+   NUMBER is a numeric literal. LITERAL also includes characters, strings and booleans.
+   Some optional trailing commas are omitted for brevity.
+   A comma distinguishes a one-element tuple from a grouped expression. *)
 
-type_decl           = "type" IDENT [ type_parameters ] "=" type_definition ;
-type_definition     = struct_definition | enum_definition | type_expr ;
-type_parameters     = "[" IDENT { "," IDENT } [ "," ] "]" ;
-struct_definition   = "struct" "{" [ fields ] "}" ;
-fields              = field { "," field } [ "," ] ;
-field               = IDENT ":" type_expr ;
-enum_definition     = "enum" "{" variant { "," variant } [ "," ] "}" ;
-variant             = IDENT [ "(" fields ")" ] ;
-function_decl       = "def" IDENT [ type_parameters ] "(" [ fields ] ")"
-                      [ ":" type_expr ] block ;
-module_binding_decl = "let" binding ;
-binding_decl        = "let" [ "mut" ] binding ;
-binding             = IDENT [ ":" type_expr ] "=" expression ;
+module   = { "use" "<" ID { "/" ID } ">" | [ "pub" ] ( binding | function | typedef ) } ;
+binding  = "let" ID [ ":" type ] "=" expr ;
+function = "def" ID [ params ] "(" [ fields ] ")" [ ":" type ] block ;
+typedef  = "type" ID [ params ] "=" ( type | "struct" "{" [ fields ] "}"
+         | "enum" "{" [ variant { "," variant } [ "," ] ] "}" ) ;
+variant  = ID [ "(" fields ")" ] ;
+params   = "[" ID { "," ID } "]" ;
+fields   = ID ":" type { "," ID ":" type } [ "," ] ;
 
-type_expr           = function_type | union_type ;
-function_type       = "(" [ type_items ] ")" "=>" type_expr ;
-union_type          = postfix_type { "|" postfix_type } ;
-postfix_type        = type_atom { "[" "]" } ;
-type_atom           = type_name [ type_arguments ] | "never" | "(" ")"
-                    | "(" type_expr ")" | "(" type_expr "," [ type_items ] ")" ;
-type_name           = IDENT [ "::" IDENT ] ;
-type_arguments      = "[" type_items "]" ;
-type_items          = type_expr { "," type_expr } [ "," ] ;
+name     = ID [ "::" ID ] ;
+named    = name [ "[" types "]" ] ;
+types    = type { "," type } [ "," ] ;
+type     = ( named | "never" | "(" [ types ] ")" [ "=>" type ] )
+           { "[" "]" } [ "|" type ] ;
 
-block               = "{" { statement } "}" ;
-statement           = binding_decl | assignment | return_stmt
-                    | if_stmt | while_stmt | for_stmt | block | expression ;
-assignment          = IDENT assign_op expression | IDENT ( "++" | "--" ) ;
-assign_op           = "=" | "+=" | "-=" | "*=" | "/=" | "%=" ;
-return_stmt         = "return" expression ;
-if_stmt             = "if" expression block [ "else" ( if_stmt | block ) ] ;
-while_stmt          = "while" expression block ;
-for_stmt            = "for" IDENT ":" expression block ;
+block    = "{" { stmt } "}" ;
+stmt     = binding | "let" "mut" ID [ ":" type ] "=" expr | block
+         | "return" expr | conditional | "while" expr block | "for" ID ":" expr block
+         | ID assign expr | expr ;
+assign   = "=" | "+=" | "-=" | "*=" | "/=" | "%=" | "^=" ;
+conditional = "if" expr block [ "else" ( conditional | block ) ] ;
 
-expression          = update_expr ;
-update_expr         = xor_expr { "with" "{" [ updates ] "}" } ;
-updates             = update { "," update } [ "," ] ;
-update              = IDENT "=" expression ;
-xor_expr            = or_expr { "^" or_expr } ;
-or_expr             = and_expr { "||" and_expr } ;
-and_expr            = comparison_expr { "&&" comparison_expr } ;
-comparison_expr     = sum_expr [ comparison_op sum_expr ] ;
-comparison_op       = "==" | "!=" | "<" | "<=" | ">" | ">=" | ".." ;
-sum_expr            = product_expr { ( "+" | "-" ) product_expr } ;
-product_expr        = power_expr { ( "*" | "/" | "%" ) power_expr } ;
-power_expr          = prefix_expr [ "**" power_expr ] ;
-prefix_expr         = ( "+" | "-" | "!" ) prefix_expr | postfix_expr ;
-postfix_expr        = primary_expr { call_suffix | index_suffix | field_suffix } ;
-call_suffix         = "(" [ expressions ] ")" ;
-index_suffix        = "[" expression "]" ;
-field_suffix        = "." IDENT ;
-expressions         = expression { "," expression } [ "," ] ;
-primary_expr        = scalar_literal | value_reference | lambda_expr | case_expr
-                    | list_expr | "(" expression ")" | tuple_expr ;
-scalar_literal      = INT_LIT | FLOAT_LIT | DOUBLE_LIT | CHAR_LIT | STRING_LIT
-                    | "true" | "false" | "(" ")" ;
-value_name          = IDENT [ "::" IDENT ] ;
-value_reference     = value_name [ type_arguments ] | variant_reference ;
-variant_reference   = type_name [ type_arguments ] "::" IDENT ;
-list_expr           = "[" [ expressions ] "]" ;
-tuple_expr          = "(" expression "," [ expressions ] ")" ;
-lambda_expr         = "lambda" "(" [ lambda_parameters ] ")"
-                      [ ":" type_expr ] block ;
-lambda_parameters   = lambda_parameter { "," lambda_parameter } [ "," ] ;
-lambda_parameter    = IDENT [ ":" type_expr ] ;
+expr     = term { binary term | "with" "{" [ update { "," update } ] "}" } ;
+binary   = "+" | "-" | "*" | "/" | "%" | "==" | "!=" | "<" | ">" | "<=" | ">=" | "&&" | "||" | "^" ;
+update   = ID "=" expr ;
+term     = { "+" | "-" | "!" } atom { "(" [ args ] ")" | "[" expr "]" | "." ID | "++" | "--" } ;
+args     = expr { "," expr } [ "," ] ;
+atom     = LITERAL | named [ "::" ID ] | "[" [ args ] "]" | "(" [ args ] ")"
+         | "lambda" "(" [ param { "," param } ] ")" [ ":" type ] block
+         | "case" expr "{" [ branch { "," branch } [ "," ] ] "}" ;
+param    = ID [ ":" type ] ;
 
-case_expr           = "case" expression "{" [ branches ] "}" ;
-branches            = branch { "," branch } [ "," ] ;
-branch              = pattern [ "if" expression ] "=>" ( block | expression ) ;
-pattern             = "_" | scalar_literal | negative_literal | IDENT
-                    | constructor_pattern | struct_pattern | type_pattern
-                    | "(" pattern ")" | tuple_pattern | list_pattern ;
-negative_literal    = "-" ( INT_LIT | FLOAT_LIT | DOUBLE_LIT ) ;
-constructor_pattern = variant_reference [ "(" patterns ")" ] ;
-struct_pattern      = type_name [ type_arguments ] "{" [ field_patterns ] "}" ;
-field_patterns      = field_pattern { "," field_pattern } [ "," ] ;
-field_pattern       = IDENT ":" pattern ;
-type_pattern        = type_expr IDENT ;
-patterns            = pattern { "," pattern } [ "," ] ;
-tuple_pattern       = "(" pattern "," [ patterns ] ")" ;
-list_pattern        = "[" [ rest_pattern | list_pattern_items ] "]" ;
-list_pattern_items  = pattern { "," pattern } [ "," [ rest_pattern ] ] ;
-rest_pattern        = ".." ( IDENT | "_" ) [ "," ] ;
+branch   = pattern [ "if" expr ] "=>" ( expr | block | "return" expr | ID assign expr ) ;
+pattern  = "_" | ID | LITERAL | "-" NUMBER | type ID | "(" [ patterns ] ")"
+         | named "::" ID [ "(" patterns ")" ] | named "{" [ field { "," field } ] "}"
+         | "[" [ rest | pattern { "," pattern } [ "," rest ] ] "]" ;
+patterns = pattern { "," pattern } [ "," ] ;
+field    = ID ":" pattern ;
+rest     = ".." ( ID | "_" ) ;
