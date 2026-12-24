@@ -47,6 +47,11 @@ mark its public declarations with `pub` and rebuild. The import path is relative
 to that directory, without the extension. Gradle packages the sources in the
 compiler JAR. The compiler loads each imported module once per compilation.
 Library modules can import other bundled modules without picking up project files.
+The compiler reserves the top-level `$stdlib` package for generated library classes.
+
+When embedding the compiler, use `IxFile.sourceFile` to read the path and text of
+any module. The original `IxFile.file` getter returns a `java.io.File` for disk
+sources only. Check `isLibrary` before calling it on imported modules.
 
 ### Tests
 

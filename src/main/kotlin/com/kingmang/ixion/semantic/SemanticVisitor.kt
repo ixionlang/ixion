@@ -19,7 +19,7 @@ import com.kingmang.ixion.runtime.ixfunction.IxFunction3
 import com.kingmang.ixion.runtime.ixfunction.IxFunction4
 import com.kingmang.ixion.typechecker.TypeUtils
 import com.kingmang.ixion.typechecker.TypeUtils.getFromToken
-import com.kingmang.ixion.api.SourceFile
+import java.io.File
 import java.util.*
 import java.util.function.Supplier
 import java.util.stream.Collectors
@@ -34,7 +34,7 @@ import java.util.stream.Collectors
  * @param source The source file being processed
  */
 class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: IxFile) : Visitor<Optional<IxType>> {
-    val file: SourceFile = source.file
+    val file: File get() = source.file
     var currentContext: Context? = rootContext
 
     /**
@@ -119,14 +119,14 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         if (expression.left is IdentifierExpression) {
             val mut = currentContext!!.getVariableMutability(expression.left.identifier.source)
             if (mut == Mutability.IMMUTABLE) {
-                MutabilityException().send(ixApi, file, expression.left, expression.left.identifier.source)
+                MutabilityException().send(ixApi, source.sourceFile, expression.left, expression.left.identifier.source)
             }
         } else if (expression.left is PropertyAccessExpression || expression.left is IndexAccessExpression) {
             // Data mutation is diagnosed in the type checking phase.
         } else {
             ImplementationException().send(
                 ixApi,
-                file,
+                source.sourceFile,
                 expression,
                 "Assignment not implemented for any recipient but identifier yet"
             )
@@ -171,7 +171,7 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
             var returned = false
             for (stmt in statement.statements.filterNotNull()) {
                 if (returned) {
-                    UnreachableException().send(ixApi, file, stmt)
+                    UnreachableException().send(ixApi, source.sourceFile, stmt)
                 }
                 stmt.accept(this)
                 if (stmt is ReturnStatement) {
@@ -276,7 +276,7 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
      */
     override fun visitFunctionStmt(statement: DefStatement): Optional<IxType> {
         if (currentContext !== rootContext) {
-            ImplementationException().send(ixApi, file, statement, "Nested function declarations are not supported.")
+            ImplementationException().send(ixApi, source.sourceFile, statement, "Nested function declarations are not supported.")
             return Optional.empty()
         }
         val function = statement.functionType ?: return Optional.empty()
@@ -286,7 +286,7 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
             child.addType(name, GenericType(name, function.declarationId, index))
         }
         for ((name, type) in function.parameters) {
-            child.addVariableOrError(ixApi, name, type, file, statement)
+            child.addVariableOrError(ixApi, name, type, source.sourceFile, statement)
         }
         currentContext = child
         statement.body.accept(this)
@@ -525,7 +525,7 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
      */
     override fun visitVariable(statement: VariableStatement): Optional<IxType> {
         if (currentContext === rootContext && statement.mutable) {
-            FeatureException().send(ixApi, file, statement, "mutation.module_var: use let without mut at module scope")
+            FeatureException().send(ixApi, source.sourceFile, statement, "mutation.module_var: use let without mut at module scope")
         }
         val t: Optional<IxType> = statement.expression.accept(this)
         val exprType: IxType = t.orElseGet(Supplier {
@@ -541,7 +541,7 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         }
 
         val mutability = if (statement.mutable) Mutability.MUTABLE else Mutability.IMMUTABLE
-        currentContext!!.addVariableOrError(ixApi, statement.name.source, type, file, statement)
+        currentContext!!.addVariableOrError(ixApi, statement.name.source, type, source.sourceFile, statement)
         currentContext!!.setVariableMutability(statement.name.source, mutability)
         return Optional.empty()
     }

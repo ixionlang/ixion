@@ -45,7 +45,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
     init {
         this.currentContext = this.rootContext
         this.cw = cw
-        this.file = source.file
+        this.file = source.sourceFile
     }
 
     fun getStructWriters(): Map<StructType, ClassWriter> {
@@ -1021,7 +1021,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         } else {
             ImplementationException().send(
                 api,
-                source.file,
+                source.sourceFile,
                 expression,
                 "This should never happen. All literals should be builtin, for now."
             )

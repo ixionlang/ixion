@@ -93,6 +93,23 @@ data class IxApi(
         }
     }
 
+    // Check the complete set before writing anything, including for direct output()/outputJava() callers.
+    private fun validateOutputNames(sources: Collection<IxFile>) {
+        for (source in sources) {
+            if (source.isLibrary) continue
+            val base = FilenameUtils.removeExtension(source.fullRelativePath)
+            val root = Path.of(source.projectRoot, IxionConstant.OUT_DIR).toAbsolutePath().normalize()
+            val output = Path.of(root.toString(), base).normalize()
+            val namespace = root.relativize(output).firstOrNull()?.toString()
+            if (namespace.equals(LIBRARY_PACKAGE, ignoreCase = true)) {
+                throw CompilerError(
+                    "Cannot compile ${source.sourceFile.path}: $LIBRARY_PACKAGE is reserved for bundled modules",
+                    errorData
+                )
+            }
+        }
+    }
+
     /**
      * Outputs compiled bytecode to class files
      * @param compilationSet The set of files to output
@@ -101,6 +118,7 @@ data class IxApi(
 
     @Throws(CompilerError::class)
     fun output(compilationSet: MutableMap<String?, out IxFile>) {
+        validateOutputNames(compilationSet.values)
         val bytecodeGenerator = BytecodeGenerator()
         for (key in compilationSet.keys) {
             val source: IxFile = compilationSet[key]!!
@@ -174,6 +192,7 @@ data class IxApi(
      */
     @Throws(CompilerError::class)
     fun outputJava(compilationSet: MutableMap<String?, out IxFile>) {
+        validateOutputNames(compilationSet.values)
         for (key in compilationSet.keys) {
             val source: IxFile = compilationSet[key]!!
 
@@ -319,7 +338,7 @@ data class IxApi(
     fun parse(projectRoot: String, relativePath: String, name: String?): IxFile {
         val root = Path.of(projectRoot).toAbsolutePath().normalize()
         val source = IxFile(projectRoot, relativePath, name)
-        val key = File(source.file.path).absoluteFile.normalize().invariantSeparatorsPath
+        val key = source.file.absoluteFile.normalize().invariantSeparatorsPath
         parseImports(root, key, source)
         return source
     }
@@ -327,7 +346,7 @@ data class IxApi(
     private fun parseImports(root: Path, key: String, source: IxFile) {
         // Register before descending so a cycle cannot parse the same module twice.
         compilationSet!![key] = source
-        debug("Parsing `${source.file.path}`")
+        debug("Parsing `${source.sourceFile.path}`")
         for (statement in source.statements.filterIsInstance<UseStatement>()) {
             val module = statement.stringLiteral.source
             val local = if (source.isLibrary) null else projectModule(root, source, module)
@@ -344,7 +363,7 @@ data class IxApi(
                     val id = "stdlib:$module"
                     val imported = compilationSet[id] ?: libraryModule(root, source, id, module)
                     if (imported != null) source.addImport(id, imported)
-                    else ModuleNotFoundException().send(this, source.file, statement, module)
+                    else ModuleNotFoundException().send(this, source.sourceFile, statement, module)
                 }
             }
         }
@@ -361,13 +380,15 @@ data class IxApi(
         if (module == "prelude") return null // Only PreludeLoader can introduce these declarations.
         val resource = SourceFile.library(module) ?: return null
         // '$' is legal on the JVM but cannot appear in Ixion import paths.
-        val directory = "\$stdlib/" + FilenameUtils.getPath(module)
+        val directory = "$LIBRARY_PACKAGE/" + FilenameUtils.getPath(module)
         val imported = IxFile(source.projectRoot, directory, FilenameUtils.getName(module), resource)
         parseImports(root, id, imported)
         return imported
     }
 
     companion object {
+        private const val LIBRARY_PACKAGE = "\$stdlib"
+
         /**
          * Extracts class name from IxFile
          * @param file The IxFile object

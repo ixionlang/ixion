@@ -35,13 +35,13 @@ import kotlin.Pair
  * Visitor for type checking and validation of AST nodes
  * Ensures type safety and resolves type information throughout the program
  */
-class TypeCheckVisitor(
+class TypeCheckVisitor @JvmOverloads constructor(
     private val ixApi: IxApi,
     private val rootContext: Context,
     ixFile: IxFile,
-    private val prelude: PreludeTypes
+    private val prelude: PreludeBindings = PreludeTypes.defaults
 ) : Visitor<Optional<IxType>> {
-    private val file: SourceFile = ixFile.file
+    private val file: SourceFile = ixFile.sourceFile
     private val functionStack = Stack<DefType>()
     private val inferredLambdaReturns = IdentityHashMap<DefType, MutableList<IxType>>()
     private var currentContext: Context

@@ -1,21 +1,27 @@
 package com.kingmang.ixion.runtime
 
-/** Per-compilation declarations. Native modules rely on these payloads and variant names. */
-class PreludeTypes(val exports: Map<String, IxType>) {
-    val option = requireEnum("Option", 1, "None" to null, "Some" to 0)
-    val result = requireEnum("Result", 2, "Ok" to 0, "Err" to 1)
+import com.kingmang.ixion.api.IxApi
+import com.kingmang.ixion.semantic.PreludeLoader
+import com.kingmang.ixion.types.DeclarationId
+import com.kingmang.ixion.types.DeclarationKind
 
-    fun optionOf(element: IxType) = option.applied(listOf(element))
-    fun resultOf(value: IxType, error: IxType) = result.applied(listOf(value, error))
-
-    private fun requireEnum(name: String, arity: Int, vararg variants: Pair<String, Int?>): AdtDeclaration {
-        val declaration = (exports[name] as? AdtType)?.declaration
-            ?: error("Missing public enum $name in stdlib/prelude.ix")
-        check(declaration.parameters.size == arity && declaration.variants.size == variants.size &&
-            variants.all { (variant, index) ->
-                val fields = declaration.variants.singleOrNull { it.name == variant }?.fields
-                fields?.map { it.second } == listOfNotNull(index?.let { declaration.parameters[it] })
-            }) { "Incompatible $name declaration in stdlib/prelude.ix" }
-        return declaration
+/** Compatibility API for JVM clients compiled before prelude declarations moved to Ixion. */
+object PreludeTypes {
+    fun declaration(
+        name: String,
+        names: List<String>,
+        variants: (List<GenericType>) -> List<AdtVariant>
+    ): AdtDeclaration {
+        val id = DeclarationId("<prelude>", name, DeclarationKind.ADT)
+        val parameters = names.mapIndexed { i, parameter ->
+            GenericType(parameter, id, i)
+        }
+        return AdtDeclaration(id, parameters).also {
+            it.variants.addAll(variants(parameters))
+        }
     }
+
+    internal val defaults by lazy { PreludeLoader.load(IxApi()) }
+    val option: AdtDeclaration get() = defaults.option
+    fun option(element: IxType): AdtType = defaults.optionOf(element)
 }

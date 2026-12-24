@@ -10,7 +10,8 @@ internal object HttpServerSignatures {
     val request = TupleType(listOf(BuiltInType.STRING, BuiltInType.STRING, pairs, pairs, BuiltInType.STRING))
     val response = TupleType(listOf(BuiltInType.INT, pairs, BuiltInType.STRING))
 
-    fun apply(function: DefType, prelude: PreludeTypes) {
+    @JvmOverloads
+    fun apply(function: DefType, prelude: PreludeBindings = PreludeTypes.defaults) {
         check(function.name == "serve") {
             "Missing HTTP server signature: ${function.name}"
         }

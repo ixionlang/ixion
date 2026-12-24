@@ -7,12 +7,24 @@ import com.kingmang.ixion.parser.Parser
 import com.kingmang.ixion.runtime.IxType
 import org.apache.commons.collections4.map.LinkedMap
 import org.apache.commons.io.FilenameUtils
+import java.io.File
 import java.nio.file.Path
 import java.util.function.Function
 
-class IxFile(projectRoot: String, relativePath: String, name: String?, resource: SourceFile? = null) {
-    val file: SourceFile
-    val isLibrary = resource != null
+class IxFile @JvmOverloads constructor(
+    projectRoot: String,
+    relativePath: String,
+    name: String?,
+    resource: SourceFile? = null
+) {
+    val sourceFile: SourceFile
+    private val diskFile: File?
+
+    /** Disk-backed JVM API. Bundled modules have no local file, use sourceFile for their text. */
+    val file: File
+        get() = checkNotNull(diskFile) { "${sourceFile.path} is bundled with the compiler. Use sourceFile instead." }
+
+    val isLibrary: Boolean get() = diskFile == null
     val statements: MutableList<Statement>
     val exports: LinkedMap<String?, IxType?> = LinkedMap<String?, IxType?>()
     val exportedFunctions: MutableMap<String, List<com.kingmang.ixion.runtime.DefType>> = linkedMapOf()
@@ -27,8 +39,9 @@ class IxFile(projectRoot: String, relativePath: String, name: String?, resource:
     val imports: LinkedMap<String?, IxFile?> = LinkedMap<String?, IxFile?>()
 
     init {
-        file = resource ?: SourceFile.disk(Path.of(projectRoot, relativePath, this.name + IxionConstant.EXT).toFile())
-        statements = Parser(LexerImpl(file.text.reader())).parse()
+        diskFile = if (resource == null) Path.of(projectRoot, relativePath, this.name + IxionConstant.EXT).toFile() else null
+        sourceFile = resource ?: SourceFile.disk(file)
+        statements = Parser(LexerImpl(sourceFile.text.reader())).parse()
     }
 
     fun <R> acceptVisitor(visitor: Visitor<out R>): MutableList<R> {
@@ -57,6 +70,6 @@ class IxFile(projectRoot: String, relativePath: String, name: String?, resource:
         get() = if (relativePath.isEmpty()) name!! else FilenameUtils.separatorsToUnix(Path.of(relativePath, name).toString())
 
     override fun toString(): String {
-        return file.name
+        return sourceFile.name
     }
 }

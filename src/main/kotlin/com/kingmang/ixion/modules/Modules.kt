@@ -17,7 +17,8 @@ object Modules {
     }
 
     @JvmStatic
-    fun getExports(module: String?, prelude: PreludeTypes): MutableList<DefType?> {
+    @JvmOverloads
+    fun getExports(module: String?, prelude: PreludeBindings = PreludeTypes.defaults): MutableList<DefType?> {
         val result = ArrayList<DefType?>()
         if (modules.containsKey(module)) {
             val c: Class<*> = modules[module]!!
@@ -66,7 +67,7 @@ object Modules {
         if (module == "json") mapOf("Value" to JsonTypes.value) else emptyMap()
 
     /** Explicit Ixion signatures; reflection supplies only the physical JVM ABI. */
-    private fun listSignature(function: DefType, prelude: PreludeTypes) {
+    private fun listSignature(function: DefType, prelude: PreludeBindings) {
         val names = when (function.name) {
             "map", "fold" -> listOf("A", "B")
             "len", "append", "concat", "get", "updated", "filter" -> listOf("T")

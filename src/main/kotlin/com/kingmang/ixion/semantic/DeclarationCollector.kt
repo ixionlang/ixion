@@ -15,10 +15,10 @@ import com.kingmang.ixion.typechecker.TypeSyntax
 import java.util.IdentityHashMap
 
 /** Register all nominal declarations before resolving fields, aliases and function signatures. */
-class DeclarationCollector(
+class DeclarationCollector @JvmOverloads constructor(
     private val api: IxApi,
     private val files: Collection<IxFile>,
-    private val prelude: PreludeTypes?
+    private val prelude: PreludeBindings? = PreludeLoader.load(api)
 ) {
     private val declarations = IdentityHashMap<IxFile, Map<String, Statement>>()
     private val aliases = IdentityHashMap<TypeAliasStatement, IxType>()
@@ -45,7 +45,7 @@ class DeclarationCollector(
                         com.kingmang.ixion.typechecker.SemanticTypes.of(it.second)
                     }
                     if (!seen.add(signature)) {
-                        TypeDeclarationException().send(api, file.file, declarations.getValue(file)
+                        TypeDeclarationException().send(api, file.sourceFile, declarations.getValue(file)
                             .values.filterIsInstance<DefStatement>().first {
                                 it.functionType === function
                             },
@@ -120,7 +120,7 @@ class DeclarationCollector(
                             val owner = owners[type.declarationId.module]
                             if (owner != null && owner.exportedTypes[type.declarationId.name] != type) {
                                 TypeDeclarationException().send(
-                                    api, file.file, outer,
+                                    api, file.sourceFile, outer,
                                     "public signature $name exposes private type ${type.declarationId.module}::${type.name}"
                                 )
                             }
@@ -140,7 +140,7 @@ class DeclarationCollector(
                             if (owner != null && owner.exportedTypes[type.declaration.id.name] !is AdtType) {
                                 TypeDeclarationException().send(
                                     api,
-                                    file.file,
+                                    file.sourceFile,
                                     outer,
                                     "public signature $name exposes private type ${type.name}"
                                 )
@@ -199,7 +199,7 @@ class DeclarationCollector(
                         if (!positive) {
                             TypeDeclarationException().send(
                                 api,
-                                file.file,
+                                file.sourceFile,
                                 node,
                                 "negative recursive occurrence of $name"
                             )
@@ -300,7 +300,7 @@ class DeclarationCollector(
                     if (!qualifiers.add(qualifier)) {
                         TypeDeclarationException().send(
                             api,
-                            file.file,
+                            file.sourceFile,
                             statement,
                             "ambiguous module qualifier $qualifier"
                         )
@@ -320,7 +320,7 @@ class DeclarationCollector(
                                 api,
                                 "$module::${function.name}",
                                 function,
-                                file.file,
+                                file.sourceFile,
                                 statement
                             )
                         }
@@ -342,7 +342,7 @@ class DeclarationCollector(
                     type.qualifiedName = "${file.fullRelativePath}$${statement.name.source}"
                     type.parentName = file.fullRelativePath
                     file.rootContext.addType(statement.name.source, type)
-                    file.rootContext.addVariableOrError(api, statement.name.source, type, file.file, statement)
+                    file.rootContext.addVariableOrError(api, statement.name.source, type, file.sourceFile, statement)
                 }
 
                 is TypeAliasStatement -> claim(file, entries, statement.identifier.source, statement)
@@ -372,7 +372,7 @@ class DeclarationCollector(
                     statement.functionType = function
                     checkParameters(file, statement, function.generics)
                     if (file.rootContext.hasLocalVariable(statement.name.source)) {
-                        RedeclarationException().send(api, file.file, statement, statement.name.source)
+                        RedeclarationException().send(api, file.sourceFile, statement, statement.name.source)
                     } else {
                         file.rootContext.addFunction(statement.name.source, function)
                     }
@@ -386,7 +386,7 @@ class DeclarationCollector(
         if (name in entries || TypeUtils.getFromString(name) != null ||
             name == "unit" || name == "never" || prelude?.exports?.containsKey(name) == true
         ) {
-            TypeDeclarationException().send(api, file.file, node, "duplicate or reserved type $name")
+            TypeDeclarationException().send(api, file.sourceFile, node, "duplicate or reserved type $name")
             return false
         }
         entries[name] = node
@@ -397,7 +397,7 @@ class DeclarationCollector(
         if (names.size != names.distinct().size || names.any {
             TypeUtils.getFromString(it) != null
         }) {
-            TypeDeclarationException().send(api, file.file, node, "duplicate or reserved type parameter")
+            TypeDeclarationException().send(api, file.sourceFile, node, "duplicate or reserved type parameter")
         }
     }
 
@@ -436,7 +436,7 @@ class DeclarationCollector(
 
     private fun checkFields(file: IxFile, node: Statement, names: List<String>) {
         if (names.distinct().size != names.size) {
-            TypeDeclarationException().send(api, file.file, node, "duplicate field or parameter")
+            TypeDeclarationException().send(api, file.sourceFile, node, "duplicate field or parameter")
         }
     }
 
@@ -450,7 +450,7 @@ class DeclarationCollector(
             } + node).joinToString(" -> ") {
                 it.identifier.source
             }
-            TypeDeclarationException().send(api, file.file, node, "cyclic alias $cycle")
+            TypeDeclarationException().send(api, file.sourceFile, node, "cyclic alias $cycle")
             return UnknownType(node.identifier.source)
         }
         visitingAliases.add(node)
@@ -475,7 +475,7 @@ class DeclarationCollector(
         return TypeSyntax.resolve(node, { name, syntax ->
             parameters[name] ?: lookup(file, name, syntax)
         }, {
-            TypeDeclarationException().send(api, file.file, node, it)
+            TypeDeclarationException().send(api, file.sourceFile, node, it)
         })
     }
 
@@ -506,7 +506,7 @@ class DeclarationCollector(
                 return resolveAlias(file, alias)
             }
         }
-        IdentifierNotFoundException().send(api, file.file, node, name)
+        IdentifierNotFoundException().send(api, file.sourceFile, node, name)
         return UnknownType(name)
     }
 

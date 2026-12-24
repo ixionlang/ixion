@@ -3,6 +3,7 @@ package com.kingmang.ixion.exception
 import com.kingmang.ixion.api.IxApi
 import com.kingmang.ixion.api.SourceFile
 import com.kingmang.ixion.parser.Node
+import java.io.File
 import java.text.MessageFormat
 import java.util.function.Consumer
 
@@ -11,6 +12,9 @@ abstract class IxException protected constructor(
     private val templateString: String,
     private val suggestion: String?
 ) {
+    fun send(ixApi: IxApi, file: File, node: Node, vararg varargs: String?) =
+        send(ixApi, SourceFile.disk(file), node, *varargs)
+
     fun send(ixApi: IxApi, file: SourceFile, node: Node, vararg varargs: String?) {
         val pos = node.position!!
         val start = (pos.line - 2).coerceAtLeast(0)

@@ -20,7 +20,8 @@ internal object JsonTypes {
         ))
     }
 
-    fun signature(function: DefType, prelude: PreludeTypes) {
+    @JvmOverloads
+    fun signature(function: DefType, prelude: PreludeBindings = PreludeTypes.defaults) {
         val (parameters, returns) = when (function.name) {
             "parse" -> listOf("text" to BuiltInType.STRING) to prelude.resultOf(value, BuiltInType.STRING)
             "stringify" -> listOf("value" to value) to prelude.resultOf(BuiltInType.STRING, BuiltInType.STRING)
