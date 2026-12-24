@@ -45,6 +45,11 @@ kotlin {
     jvmToolchain(21)
 }
 
+sourceSets {
+    main.resources.srcDir 'src/main/ixion'
+    test.resources.srcDir 'src/test/ixion'
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
 }

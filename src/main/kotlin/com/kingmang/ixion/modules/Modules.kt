@@ -17,7 +17,7 @@ object Modules {
     }
 
     @JvmStatic
-    fun getExports(module: String?): MutableList<DefType?> {
+    fun getExports(module: String?, prelude: PreludeTypes): MutableList<DefType?> {
         val result = ArrayList<DefType?>()
         if (modules.containsKey(module)) {
             val c: Class<*> = modules[module]!!
@@ -42,13 +42,13 @@ object Modules {
                 funcType.returnType = if (module == "std" && name == "panic") com.kingmang.ixion.runtime.NeverType else mapJavaType(method.returnType)
 
                 if (module == "std") {
-                    listSignature(funcType)
+                    listSignature(funcType, prelude)
                 }
                 if (module == "http_server") {
-                    HttpServerSignatures.apply(funcType)
+                    HttpServerSignatures.apply(funcType, prelude)
                 }
                 if (module == "json") {
-                    JsonTypes.signature(funcType)
+                    JsonTypes.signature(funcType, prelude)
                 }
                 if (module == "strings" && name == "split") {
                     funcType.returnType = ListType(BuiltInType.STRING)
@@ -66,7 +66,7 @@ object Modules {
         if (module == "json") mapOf("Value" to JsonTypes.value) else emptyMap()
 
     /** Explicit Ixion signatures; reflection supplies only the physical JVM ABI. */
-    private fun listSignature(function: DefType) {
+    private fun listSignature(function: DefType, prelude: PreludeTypes) {
         val names = when (function.name) {
             "map", "fold" -> listOf("A", "B")
             "len", "append", "concat", "get", "updated", "filter" -> listOf("T")
@@ -97,8 +97,8 @@ object Modules {
         function.parameters.addAll(parameters)
         function.returnType = when (function.name) {
             "len" -> BuiltInType.INT
-            "get" -> PreludeTypes.option(a)
-            "updated" -> PreludeTypes.option(list)
+            "get" -> prelude.optionOf(a)
+            "updated" -> prelude.optionOf(list)
             "map" -> ListType(types[1])
             "fold" -> types[1]
             else -> list

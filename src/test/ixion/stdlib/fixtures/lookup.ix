@@ -1,0 +1,5 @@
+use <option>
+
+pub def firstOrZero(values: int[]): int {
+    return option::unwrapOr(values[0], 0)
+}

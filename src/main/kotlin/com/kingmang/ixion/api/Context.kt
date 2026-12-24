@@ -5,7 +5,6 @@ import com.kingmang.ixion.exception.RedeclarationException
 import com.kingmang.ixion.parser.Node
 import com.kingmang.ixion.runtime.IxType
 import org.apache.commons.collections4.map.LinkedMap
-import java.io.File
 
 class Context {
     private val variables = LinkedMap<String?, IxType?>()
@@ -36,7 +35,7 @@ class Context {
 
     fun localFunctions(): Map<String, List<com.kingmang.ixion.runtime.DefType>> = functions
 
-    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: File, node: Node) {
+    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: SourceFile, node: Node) {
         if (getVariable(name) != null || getFunctions(name).isNotEmpty()) {
             RedeclarationException().send(ixApi, file, node, name)
         } else {

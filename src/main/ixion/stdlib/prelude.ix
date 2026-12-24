@@ -1,0 +1,9 @@
+pub type Option[T] = enum {
+    None,
+    Some(value: T),
+}
+
+pub type Result[T, E] = enum {
+    Ok(value: T),
+    Err(error: E),
+}

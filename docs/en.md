@@ -648,6 +648,59 @@ Leave the `.ix` extension off the import path in `use <domain/pricing>`.
 The last part of the path supplies the module name, so the function call
 starts with `pricing::`.
 
+### Prelude and standard library
+
+Ixion defines `Option` and `Result` in [prelude.ix](../src/main/ixion/stdlib/prelude.ix).
+The compiler makes both types available automatically. Import `use <option>`
+and `use <result>` to access their helper functions.
+
+Double a price from the list and use zero when the index is out of bounds.
+Then try applying a discount to a price that failed to load.
+
+<!-- ixion-example: prelude-modules -->
+```ixion
+use <std>
+use <option>
+use <result>
+
+def main() {
+    let prices = [12, 7]
+    let doubled = option::map(prices[1], lambda (n) { return n * 2 })
+    std::println(option::unwrapOr(doubled, 0))
+    std::println(option::unwrapOr(prices[5], 0))
+
+    let price: Result[int, string] = Result::Err("offline")
+    let discounted = result::map(price, lambda (n) { return n - 1 })
+    std::println(discounted)
+}
+```
+
+Output:
+
+```text
+14
+0
+Err(offline)
+```
+
+The first call to `map` doubles seven. The lookup at `prices[5]` gives `None`,
+so `unwrapOr` returns the fallback. The final call to `map` preserves the
+`offline` error and skips the discount calculation.
+
+| Goal | [option](../src/main/ixion/stdlib/option.ix) | [result](../src/main/ixion/stdlib/result.ix) |
+| --- | --- | --- |
+| Check the variant | `isSome`, `isNone` | `isOk`, `isErr` |
+| Get the value or a fallback | `unwrapOr` | `unwrapOr` |
+| Transform the value inside `Some` or `Ok` | `map` | `map` |
+| Call a function that already returns an `Option` or `Result` | `flatMap` | `flatMap` |
+
+For example, `option::flatMap(index, lambda (i) { return prices[i] })` takes
+an index wrapped in `Option[int]` and returns `Option[int]`. Using `map`
+here would give a nested `Option[Option[int]]`.
+
+If your project root contains an `option.ix` file, `use <option>` loads that
+file. Rename the local file to access the standard module.
+
 ### Built-in modules
 
 Import `strings` the same way. To compare two strings regardless of case,

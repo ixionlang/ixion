@@ -1,6 +1,7 @@
 package com.kingmang.ixion.modules
 
 import com.kingmang.ixion.runtime.AdtValue
+import com.kingmang.ixion.runtime.PreludeValues
 import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.TupleValue
 import com.kingmang.ixion.runtime.fieldAs
@@ -16,18 +17,18 @@ object JsonModule {
 
     @JvmStatic
     fun parse(text: String): AdtValue = try {
-        AdtValue("<prelude>::Result[$TAG,string]", "Ok", arrayOf(Parser(text).parse()))
+        PreludeValues.ok(TAG, Parser(text).parse())
     } catch (error: IllegalArgumentException) {
-        AdtValue("<prelude>::Result[$TAG,string]", "Err", arrayOf(error.message ?: "Invalid JSON"))
+        PreludeValues.err(TAG, error.message ?: "Invalid JSON")
     }
 
     @JvmStatic
     fun stringify(value: AdtValue): AdtValue = try {
         val output = StringBuilder()
         write(value, output, 0)
-        AdtValue("<prelude>::Result[string,string]", "Ok", arrayOf(output.toString()))
+        PreludeValues.ok("string", output.toString())
     } catch (error: IllegalArgumentException) {
-        AdtValue("<prelude>::Result[string,string]", "Err", arrayOf(error.message ?: "Invalid JSON value"))
+        PreludeValues.err("string", error.message ?: "Invalid JSON value")
     }
 
     @JvmStatic
@@ -36,11 +37,11 @@ object JsonModule {
             for (item in value.fieldAs<IxListWrapper>(0)) {
                 val pair = item as TupleValue
                 if (pair.ixField(0) == key) {
-                    return AdtValue("<prelude>::Option[$TAG]", "Some", arrayOf(pair.ixField(1)))
+                    return PreludeValues.some(TAG, pair.ixField(1))
                 }
             }
         }
-        return AdtValue("<prelude>::Option[$TAG]", "None", emptyArray())
+        return PreludeValues.none(TAG)
     }
 
     private fun node(variant: String, vararg fields: Any?) = AdtValue(TAG, variant, arrayOf(*fields))

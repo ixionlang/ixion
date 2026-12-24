@@ -644,6 +644,59 @@ def main() {
 В `use <domain/pricing>` путь указывают без `.ix`. Последняя часть пути даёт
 имя модуля, поэтому перед функцией пишем `pricing::`.
 
+### Prelude и стандартная библиотека
+
+`Option` и `Result` объявлены на Ixion в [prelude.ix](../src/main/ixion/stdlib/prelude.ix).
+Компилятор подключает их автоматически. Чтобы использовать готовые функции
+для этих типов, добавьте `use <option>` и `use <result>`.
+
+Удвоим цену из списка. Если такой позиции нет, выведем ноль. Затем попробуем
+применить скидку к цене, которую не удалось загрузить.
+
+<!-- ixion-example: prelude-modules -->
+```ixion
+use <std>
+use <option>
+use <result>
+
+def main() {
+    let prices = [12, 7]
+    let doubled = option::map(prices[1], lambda (n) { return n * 2 })
+    std::println(option::unwrapOr(doubled, 0))
+    std::println(option::unwrapOr(prices[5], 0))
+
+    let price: Result[int, string] = Result::Err("offline")
+    let discounted = result::map(price, lambda (n) { return n - 1 })
+    std::println(discounted)
+}
+```
+
+Вывод:
+
+```text
+14
+0
+Err(offline)
+```
+
+В первом случае `map` удваивает семёрку. Во втором `prices[5]` даёт `None`,
+и `unwrapOr` возвращает запасное значение. В третьем `map` сохраняет ошибку
+`offline` и пропускает расчёт скидки.
+
+| Задача | [option](../src/main/ixion/stdlib/option.ix) | [result](../src/main/ixion/stdlib/result.ix) |
+| --- | --- | --- |
+| Проверить вариант | `isSome`, `isNone` | `isOk`, `isErr` |
+| Получить значение или подставить запасное | `unwrapOr` | `unwrapOr` |
+| Преобразовать значение внутри `Some` или `Ok` | `map` | `map` |
+| Вызвать функцию, которая сама возвращает `Option` или `Result` | `flatMap` | `flatMap` |
+
+Например, `option::flatMap(index, lambda (i) { return prices[i] })` берёт
+индекс из `Option[int]` и возвращает `Option[int]`. С `map` здесь получился
+бы вложенный `Option[Option[int]]`.
+
+Если в корне проекта есть собственный `option.ix`, импорт `use <option>`
+подключит его. Для доступа к стандартному модулю переименуйте локальный файл.
+
 ### Встроенные модули
 
 Тем же способом подключается `strings`. Перед сравнением

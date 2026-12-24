@@ -15,7 +15,11 @@ import com.kingmang.ixion.typechecker.TypeSyntax
 import java.util.IdentityHashMap
 
 /** Register all nominal declarations before resolving fields, aliases and function signatures. */
-class DeclarationCollector(private val api: IxApi, private val files: Collection<IxFile>) {
+class DeclarationCollector(
+    private val api: IxApi,
+    private val files: Collection<IxFile>,
+    private val prelude: PreludeTypes?
+) {
     private val declarations = IdentityHashMap<IxFile, Map<String, Statement>>()
     private val aliases = IdentityHashMap<TypeAliasStatement, IxType>()
     private val visitingAliases = ArrayList<TypeAliasStatement>()
@@ -246,25 +250,9 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
     }
 
     private fun installPrelude(file: IxFile) {
-        fun install(name: String, parameters: List<String>, variants: (List<GenericType>) -> List<AdtVariant>) {
-            val id = DeclarationId("<prelude>", name, DeclarationKind.ADT)
-            val params = parameters.mapIndexed { i, p ->
-                GenericType(p, id, i)
-            }
-            val declaration = AdtDeclaration(id, params)
-            declaration.variants.addAll(variants(params))
-            file.rootContext.addType(name, declaration.applied(params))
-            registerConstructors(file, name, declaration)
-        }
-
-        val option = PreludeTypes.option
-        file.rootContext.addType("Option", option.applied(option.parameters))
-        registerConstructors(file, "Option", option)
-        install("Result", listOf("T", "E")) { p ->
-            listOf(
-                AdtVariant("Ok", listOf("value" to p[0])),
-                AdtVariant("Err", listOf("error" to p[1]))
-            )
+        for ((name, type) in prelude?.exports ?: return) {
+            file.rootContext.addType(name, type)
+            if (type is AdtType) registerConstructors(file, name, type.declaration)
         }
     }
 
@@ -327,7 +315,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                                 registerConstructors(file, "$module::$name", type.declaration)
                             }
                         }
-                        for (function in Modules.getExports(module).filterNotNull()) {
+                        for (function in Modules.getExports(module, checkNotNull(prelude)).filterNotNull()) {
                             file.rootContext.addVariableOrError(
                                 api,
                                 "$module::${function.name}",
@@ -395,12 +383,8 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
     }
 
     private fun claim(file: IxFile, entries: MutableMap<String, Statement>, name: String, node: Statement): Boolean {
-        if (name in entries || TypeUtils.getFromString(name) != null || name in setOf(
-                "unit",
-                "never",
-                "Option",
-                "Result"
-            )
+        if (name in entries || TypeUtils.getFromString(name) != null ||
+            name == "unit" || name == "never" || prelude?.exports?.containsKey(name) == true
         ) {
             TypeDeclarationException().send(api, file.file, node, "duplicate or reserved type $name")
             return false

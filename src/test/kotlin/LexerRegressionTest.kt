@@ -43,7 +43,7 @@ class LexerRegressionTest {
 
     @Test
     fun lexer_demo() {
-        val actual = runProgram("src/test/resources/lexer.ix")
+        val actual = runProgram("src/test/ixion/lexer.ix")
         assertEquals("""
             Token[typo=2, name=let, start=0, end=3]
             Token[typo=1, name=x, start=4, end=5]
@@ -69,7 +69,7 @@ class LexerRegressionTest {
     }
 
     private fun assertOutput(file: String, expected: String) {
-        assertEquals(expected, runProgram("src/test/resources/$file"))
+        assertEquals(expected, runProgram("src/test/ixion/$file"))
     }
 
     private fun runProgram(path: String): String {
@@ -87,7 +87,7 @@ class LexerRegressionTest {
     private fun assertCompileError(file: String, message: String) {
         CombinedOutputCapture().use { capture ->
             assertThrows(CompilerError::class.java) {
-                IxApi().compile(System.getProperty("user.dir"), "src/test/resources/$file")
+                IxApi().compile(System.getProperty("user.dir"), "src/test/ixion/$file")
             }
             assertTrue(capture.output!!.contains(message), capture.output)
         }

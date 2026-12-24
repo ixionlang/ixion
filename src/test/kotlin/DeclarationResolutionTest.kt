@@ -148,6 +148,8 @@ class DeclarationResolutionTest {
 
     @Test
     fun duplicate_and_reserved_type_declarations_are_rejected() {
+        assertError("type Option = int", "reserved type Option", code = 40)
+        assertError("type Result = enum { Value }", "reserved type Result", code = 40)
         assertError("type int = string", "reserved type int", code = 40)
         assertError("type A = int\ntype A = string", "duplicate or reserved type A", code = 40)
         assertError("type A = struct { x: int, x: string }", "duplicate field", code = 40)

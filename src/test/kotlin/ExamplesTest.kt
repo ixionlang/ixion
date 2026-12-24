@@ -135,7 +135,7 @@ class ExamplesTest {
     private fun ixAssert(runPath: String, expected: String) {
         val ixion = Ixion()
         assertDoesNotThrow {
-            val actual = ixion.getCompiledProgramOutput("/src/test/resources/$runPath")
+            val actual = ixion.getCompiledProgramOutput("/src/test/ixion/$runPath")
             assertEquals(
                 normalizeString(expected),
                 normalizeString(actual),
@@ -146,7 +146,7 @@ class ExamplesTest {
 
     private fun ixAssertError(runPath: String, expectedMessage: String) {
         val ixion = Ixion()
-        val actual = ixion.getCompiledProgramOutput("/src/test/resources/$runPath")
+        val actual = ixion.getCompiledProgramOutput("/src/test/ixion/$runPath")
         assertTrue(actual.startsWith("Error: "), "Expected compilation to fail, got: $actual")
         assertTrue(actual.contains(expectedMessage), "Expected error message to contain: $expectedMessage, got: $actual")
     }

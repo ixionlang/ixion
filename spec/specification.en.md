@@ -253,7 +253,9 @@ def main() {
 Each `struct` or `enum` declaration creates a distinct type, even if all fields
 match. A type can refer to itself, as in the [expression tree](../examples/expression_tree.ix).
 
-Two generic types are available without an import.
+The compiler automatically imports two generic types from
+[prelude.ix](../src/main/ixion/stdlib/prelude.ix). Their names are reserved
+in every module. [Import the helper functions separately](../docs/en.md#prelude-and-standard-library).
 
 - `Option[T]` represents a value `Option::Some(x)` or its absence `Option::None`.
   Write `Option[int]::None` when the context leaves the type unclear.

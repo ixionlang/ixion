@@ -9,8 +9,6 @@ import com.kingmang.ixion.api.IxionConstant.Mutability
 import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.exception.*
 import com.kingmang.ixion.lexer.TokenType.Companion.isKeyword
-import com.kingmang.ixion.modules.Modules.getExports
-import com.kingmang.ixion.modules.Modules.modules
 import com.kingmang.ixion.runtime.*
 import com.kingmang.ixion.types.DeclarationId
 import com.kingmang.ixion.types.DeclarationKind
@@ -21,7 +19,7 @@ import com.kingmang.ixion.runtime.ixfunction.IxFunction3
 import com.kingmang.ixion.runtime.ixfunction.IxFunction4
 import com.kingmang.ixion.typechecker.TypeUtils
 import com.kingmang.ixion.typechecker.TypeUtils.getFromToken
-import java.io.File
+import com.kingmang.ixion.api.SourceFile
 import java.util.*
 import java.util.function.Supplier
 import java.util.stream.Collectors
@@ -36,7 +34,7 @@ import java.util.stream.Collectors
  * @param source The source file being processed
  */
 class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: IxFile) : Visitor<Optional<IxType>> {
-    val file: File = source.file
+    val file: SourceFile = source.file
     var currentContext: Context? = rootContext
 
     /**

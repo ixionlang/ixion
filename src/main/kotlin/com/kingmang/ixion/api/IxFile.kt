@@ -7,12 +7,12 @@ import com.kingmang.ixion.parser.Parser
 import com.kingmang.ixion.runtime.IxType
 import org.apache.commons.collections4.map.LinkedMap
 import org.apache.commons.io.FilenameUtils
-import java.io.File
 import java.nio.file.Path
 import java.util.function.Function
 
-class IxFile(projectRoot: String, relativePath: String, name: String?) {
-    val file: File
+class IxFile(projectRoot: String, relativePath: String, name: String?, resource: SourceFile? = null) {
+    val file: SourceFile
+    val isLibrary = resource != null
     val statements: MutableList<Statement>
     val exports: LinkedMap<String?, IxType?> = LinkedMap<String?, IxType?>()
     val exportedFunctions: MutableMap<String, List<com.kingmang.ixion.runtime.DefType>> = linkedMapOf()
@@ -27,14 +27,8 @@ class IxFile(projectRoot: String, relativePath: String, name: String?) {
     val imports: LinkedMap<String?, IxFile?> = LinkedMap<String?, IxFile?>()
 
     init {
-
-        val fullPath =
-            FilenameUtils.separatorsToUnix(Path.of(projectRoot, relativePath, this.name + IxionConstant.EXT).toString())
-        this.file = File(fullPath)
-
-        val lexer = LexerImpl(file)
-        val parser = Parser(lexer)
-        this.statements = parser.parse()
+        file = resource ?: SourceFile.disk(Path.of(projectRoot, relativePath, this.name + IxionConstant.EXT).toFile())
+        statements = Parser(LexerImpl(file.text.reader())).parse()
     }
 
     fun <R> acceptVisitor(visitor: Visitor<out R>): MutableList<R> {
@@ -60,9 +54,9 @@ class IxFile(projectRoot: String, relativePath: String, name: String?) {
     }
 
     val fullRelativePath: String
-        get() = FilenameUtils.separatorsToUnix(Path.of(relativePath, name).toString())
+        get() = if (relativePath.isEmpty()) name!! else FilenameUtils.separatorsToUnix(Path.of(relativePath, name).toString())
 
     override fun toString(): String {
-        return file.getName()
+        return file.name
     }
 }

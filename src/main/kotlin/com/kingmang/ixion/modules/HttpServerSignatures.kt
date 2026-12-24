@@ -9,11 +9,8 @@ internal object HttpServerSignatures {
     val pairs = ListType(pair)
     val request = TupleType(listOf(BuiltInType.STRING, BuiltInType.STRING, pairs, pairs, BuiltInType.STRING))
     val response = TupleType(listOf(BuiltInType.INT, pairs, BuiltInType.STRING))
-    private val result = PreludeTypes.declaration("Result", listOf("T", "E")) { p ->
-        listOf(AdtVariant("Ok", listOf("value" to p[0])), AdtVariant("Err", listOf("error" to p[1])))
-    }.applied(listOf(UnitType, BuiltInType.STRING))
 
-    fun apply(function: DefType) {
+    fun apply(function: DefType, prelude: PreludeTypes) {
         check(function.name == "serve") {
             "Missing HTTP server signature: ${function.name}"
         }
@@ -27,6 +24,6 @@ internal object HttpServerSignatures {
             "shutdownSeconds" to BuiltInType.INT,
             "handler" to LambdaType(arrayListOf("request" to request), response, TypeSyntax.interfaceFor(1))
         ))
-        function.returnType = result
+        function.returnType = prelude.resultOf(UnitType, BuiltInType.STRING)
     }
 }
