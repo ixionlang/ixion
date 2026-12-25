@@ -36,6 +36,31 @@ On Windows, run this in PowerShell:
 
 The build runs the tests and writes the compiler JAR to `build/libs/`.
 
+### Standard library
+
+[prelude.ix](src/main/ixion/stdlib/prelude.ix) declares `Option` and `Result`.
+Both types are available in every module. Import [option](src/main/ixion/stdlib/option.ix)
+or [result](src/main/ixion/stdlib/result.ix) for their [helper functions](docs/en.md#prelude-and-standard-library).
+
+To add a library module, put an `.ix` file under [stdlib](src/main/ixion/stdlib/),
+mark its public declarations with `pub` and rebuild. The import path is relative
+to that directory, without the extension. Gradle packages the sources in the
+compiler JAR. The compiler loads each imported module once per compilation.
+Library modules can import other bundled modules without picking up project files.
+The compiler reserves the top-level `$stdlib` package for generated library classes.
+
+When embedding the compiler, use `IxFile.sourceFile` to read the path and text of
+any module. The original `IxFile.file` getter returns a `java.io.File` for disk
+sources only. Check `isLibrary` before calling it on imported modules.
+
+### Tests
+
+Run `./gradlew test` with JDK 21. The [Kotlin tests](src/test/kotlin/) compile
+and run [Ixion test programs](src/test/ixion/) and check diagnostics for invalid
+programs. Gradle makes `src/test/ixion` available on the test classpath only.
+The [test library](src/test/ixion/stdlib/) exercises imports without shipping
+test modules in the compiler JAR.
+
 ### Examples
 
 tree: 

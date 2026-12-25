@@ -15,7 +15,11 @@ import com.kingmang.ixion.typechecker.TypeSyntax
 import java.util.IdentityHashMap
 
 /** Register all nominal declarations before resolving fields, aliases and function signatures. */
-class DeclarationCollector(private val api: IxApi, private val files: Collection<IxFile>) {
+class DeclarationCollector @JvmOverloads constructor(
+    private val api: IxApi,
+    private val files: Collection<IxFile>,
+    private val prelude: PreludeBindings? = PreludeLoader.load(api)
+) {
     private val declarations = IdentityHashMap<IxFile, Map<String, Statement>>()
     private val aliases = IdentityHashMap<TypeAliasStatement, IxType>()
     private val visitingAliases = ArrayList<TypeAliasStatement>()
@@ -41,7 +45,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                         com.kingmang.ixion.typechecker.SemanticTypes.of(it.second)
                     }
                     if (!seen.add(signature)) {
-                        TypeDeclarationException().send(api, file.file, declarations.getValue(file)
+                        TypeDeclarationException().send(api, file.sourceFile, declarations.getValue(file)
                             .values.filterIsInstance<DefStatement>().first {
                                 it.functionType === function
                             },
@@ -116,7 +120,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                             val owner = owners[type.declarationId.module]
                             if (owner != null && owner.exportedTypes[type.declarationId.name] != type) {
                                 TypeDeclarationException().send(
-                                    api, file.file, outer,
+                                    api, file.sourceFile, outer,
                                     "public signature $name exposes private type ${type.declarationId.module}::${type.name}"
                                 )
                             }
@@ -136,7 +140,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                             if (owner != null && owner.exportedTypes[type.declaration.id.name] !is AdtType) {
                                 TypeDeclarationException().send(
                                     api,
-                                    file.file,
+                                    file.sourceFile,
                                     outer,
                                     "public signature $name exposes private type ${type.name}"
                                 )
@@ -195,7 +199,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                         if (!positive) {
                             TypeDeclarationException().send(
                                 api,
-                                file.file,
+                                file.sourceFile,
                                 node,
                                 "negative recursive occurrence of $name"
                             )
@@ -246,25 +250,9 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
     }
 
     private fun installPrelude(file: IxFile) {
-        fun install(name: String, parameters: List<String>, variants: (List<GenericType>) -> List<AdtVariant>) {
-            val id = DeclarationId("<prelude>", name, DeclarationKind.ADT)
-            val params = parameters.mapIndexed { i, p ->
-                GenericType(p, id, i)
-            }
-            val declaration = AdtDeclaration(id, params)
-            declaration.variants.addAll(variants(params))
-            file.rootContext.addType(name, declaration.applied(params))
-            registerConstructors(file, name, declaration)
-        }
-
-        val option = PreludeTypes.option
-        file.rootContext.addType("Option", option.applied(option.parameters))
-        registerConstructors(file, "Option", option)
-        install("Result", listOf("T", "E")) { p ->
-            listOf(
-                AdtVariant("Ok", listOf("value" to p[0])),
-                AdtVariant("Err", listOf("error" to p[1]))
-            )
+        for ((name, type) in prelude?.exports ?: return) {
+            file.rootContext.addType(name, type)
+            if (type is AdtType) registerConstructors(file, name, type.declaration)
         }
     }
 
@@ -312,7 +300,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                     if (!qualifiers.add(qualifier)) {
                         TypeDeclarationException().send(
                             api,
-                            file.file,
+                            file.sourceFile,
                             statement,
                             "ambiguous module qualifier $qualifier"
                         )
@@ -327,12 +315,12 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                                 registerConstructors(file, "$module::$name", type.declaration)
                             }
                         }
-                        for (function in Modules.getExports(module).filterNotNull()) {
+                        for (function in Modules.getExports(module, checkNotNull(prelude)).filterNotNull()) {
                             file.rootContext.addVariableOrError(
                                 api,
                                 "$module::${function.name}",
                                 function,
-                                file.file,
+                                file.sourceFile,
                                 statement
                             )
                         }
@@ -354,7 +342,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                     type.qualifiedName = "${file.fullRelativePath}$${statement.name.source}"
                     type.parentName = file.fullRelativePath
                     file.rootContext.addType(statement.name.source, type)
-                    file.rootContext.addVariableOrError(api, statement.name.source, type, file.file, statement)
+                    file.rootContext.addVariableOrError(api, statement.name.source, type, file.sourceFile, statement)
                 }
 
                 is TypeAliasStatement -> claim(file, entries, statement.identifier.source, statement)
@@ -384,7 +372,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                     statement.functionType = function
                     checkParameters(file, statement, function.generics)
                     if (file.rootContext.hasLocalVariable(statement.name.source)) {
-                        RedeclarationException().send(api, file.file, statement, statement.name.source)
+                        RedeclarationException().send(api, file.sourceFile, statement, statement.name.source)
                     } else {
                         file.rootContext.addFunction(statement.name.source, function)
                     }
@@ -395,14 +383,10 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
     }
 
     private fun claim(file: IxFile, entries: MutableMap<String, Statement>, name: String, node: Statement): Boolean {
-        if (name in entries || TypeUtils.getFromString(name) != null || name in setOf(
-                "unit",
-                "never",
-                "Option",
-                "Result"
-            )
+        if (name in entries || TypeUtils.getFromString(name) != null ||
+            name == "unit" || name == "never" || prelude?.exports?.containsKey(name) == true
         ) {
-            TypeDeclarationException().send(api, file.file, node, "duplicate or reserved type $name")
+            TypeDeclarationException().send(api, file.sourceFile, node, "duplicate or reserved type $name")
             return false
         }
         entries[name] = node
@@ -413,7 +397,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
         if (names.size != names.distinct().size || names.any {
             TypeUtils.getFromString(it) != null
         }) {
-            TypeDeclarationException().send(api, file.file, node, "duplicate or reserved type parameter")
+            TypeDeclarationException().send(api, file.sourceFile, node, "duplicate or reserved type parameter")
         }
     }
 
@@ -452,7 +436,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
 
     private fun checkFields(file: IxFile, node: Statement, names: List<String>) {
         if (names.distinct().size != names.size) {
-            TypeDeclarationException().send(api, file.file, node, "duplicate field or parameter")
+            TypeDeclarationException().send(api, file.sourceFile, node, "duplicate field or parameter")
         }
     }
 
@@ -466,7 +450,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
             } + node).joinToString(" -> ") {
                 it.identifier.source
             }
-            TypeDeclarationException().send(api, file.file, node, "cyclic alias $cycle")
+            TypeDeclarationException().send(api, file.sourceFile, node, "cyclic alias $cycle")
             return UnknownType(node.identifier.source)
         }
         visitingAliases.add(node)
@@ -491,7 +475,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
         return TypeSyntax.resolve(node, { name, syntax ->
             parameters[name] ?: lookup(file, name, syntax)
         }, {
-            TypeDeclarationException().send(api, file.file, node, it)
+            TypeDeclarationException().send(api, file.sourceFile, node, it)
         })
     }
 
@@ -522,7 +506,7 @@ class DeclarationCollector(private val api: IxApi, private val files: Collection
                 return resolveAlias(file, alias)
             }
         }
-        IdentifierNotFoundException().send(api, file.file, node, name)
+        IdentifierNotFoundException().send(api, file.sourceFile, node, name)
         return UnknownType(name)
     }
 

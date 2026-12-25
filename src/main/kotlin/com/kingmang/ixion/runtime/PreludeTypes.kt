@@ -1,9 +1,11 @@
 package com.kingmang.ixion.runtime
 
+import com.kingmang.ixion.api.IxApi
+import com.kingmang.ixion.semantic.PreludeLoader
 import com.kingmang.ixion.types.DeclarationId
 import com.kingmang.ixion.types.DeclarationKind
 
-/** Logical prelude identities are shared by source declarations and native signatures. */
+/** Compatibility API for JVM clients compiled before prelude declarations moved to Ixion. */
 object PreludeTypes {
     fun declaration(
         name: String,
@@ -19,9 +21,7 @@ object PreludeTypes {
         }
     }
 
-    val option = declaration("Option", listOf("T")) { p ->
-        listOf(AdtVariant("None", emptyList()), AdtVariant("Some", listOf("value" to p[0])))
-    }
-
-    fun option(element: IxType): AdtType = option.applied(listOf(element))
+    internal val defaults by lazy { PreludeLoader.load(IxApi()) }
+    val option: AdtDeclaration get() = defaults.option
+    fun option(element: IxType): AdtType = defaults.optionOf(element)
 }

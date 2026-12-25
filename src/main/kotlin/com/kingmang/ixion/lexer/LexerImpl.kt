@@ -3,7 +3,7 @@ package com.kingmang.ixion.lexer
 import com.kingmang.ixion.lexer.TokenType.Companion.find
 import org.apache.commons.text.StringEscapeUtils
 import java.io.File
-import java.io.FileReader
+import java.io.Reader
 import java.io.IOException
 import java.io.PushbackReader
 import java.lang.String
@@ -13,9 +13,11 @@ import kotlin.Int
 import kotlin.charArrayOf
 import kotlin.code
 
-class LexerImpl(file: File) : Lexer {
+class LexerImpl(input: Reader) : Lexer {
+    constructor(file: File) : this(file.readText().reader())
+
     private val sb = StringBuilder()
-    private val reader: PushbackReader = PushbackReader(FileReader(file), 5)
+    private val reader: PushbackReader = PushbackReader(input, 5)
     private var line: Int = 1
     private var col: Int = 1
 

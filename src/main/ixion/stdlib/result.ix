@@ -1,0 +1,31 @@
+pub def isOk[T, E](result: Result[T, E]): bool {
+    return case result {
+        Result::Ok(_) => true,
+        Result::Err(_) => false,
+    }
+}
+
+pub def isErr[T, E](result: Result[T, E]): bool {
+    return !isOk(result)
+}
+
+pub def unwrapOr[T, E](result: Result[T, E], fallback: T): T {
+    return case result {
+        Result::Ok(value) => value,
+        Result::Err(_) => fallback,
+    }
+}
+
+pub def map[T, U, E](result: Result[T, E], f: (T) => U): Result[U, E] {
+    return case result {
+        Result::Ok(value) => Result::Ok(f(value)),
+        Result::Err(error) => Result::Err(error),
+    }
+}
+
+pub def flatMap[T, U, E](result: Result[T, E], f: (T) => Result[U, E]): Result[U, E] {
+    return case result {
+        Result::Ok(value) => f(value),
+        Result::Err(error) => Result::Err(error),
+    }
+}

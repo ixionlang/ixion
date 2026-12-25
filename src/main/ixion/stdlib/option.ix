@@ -1,0 +1,31 @@
+pub def isSome[T](option: Option[T]): bool {
+    return case option {
+        Option::Some(_) => true,
+        Option::None => false,
+    }
+}
+
+pub def isNone[T](option: Option[T]): bool {
+    return !isSome(option)
+}
+
+pub def unwrapOr[T](option: Option[T], fallback: T): T {
+    return case option {
+        Option::Some(value) => value,
+        Option::None => fallback,
+    }
+}
+
+pub def map[T, U](option: Option[T], f: (T) => U): Option[U] {
+    return case option {
+        Option::Some(value) => Option::Some(f(value)),
+        Option::None => Option::None,
+    }
+}
+
+pub def flatMap[T, U](option: Option[T], f: (T) => Option[U]): Option[U] {
+    return case option {
+        Option::Some(value) => f(value),
+        Option::None => Option::None,
+    }
+}

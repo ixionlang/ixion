@@ -36,12 +36,15 @@ class Context {
 
     fun localFunctions(): Map<String, List<com.kingmang.ixion.runtime.DefType>> = functions
 
-    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: File, node: Node) {
-        if (getVariable(name) != null || getFunctions(name).isNotEmpty()) {
-            RedeclarationException().send(ixApi, file, node, name)
-        } else {
-            addVariable(name, type)
-        }
+    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: File, node: Node) =
+        addVariableOrError(name, type) { RedeclarationException().send(ixApi, file, node, name) }
+
+    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: SourceFile, node: Node) =
+        addVariableOrError(name, type) { RedeclarationException().send(ixApi, file, node, name) }
+
+    private inline fun addVariableOrError(name: String, type: IxType?, onConflict: () -> Unit) {
+        if (getVariable(name) != null || getFunctions(name).isNotEmpty()) onConflict()
+        else addVariable(name, type)
     }
 
     fun addType(name: String, type: IxType) {

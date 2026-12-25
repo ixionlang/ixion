@@ -20,7 +20,7 @@ import com.kingmang.ixion.runtime.ixfunction.IxFunction2
 import com.kingmang.ixion.runtime.ixfunction.IxFunction3
 import com.kingmang.ixion.runtime.ixfunction.IxFunction4
 import com.kingmang.ixion.typechecker.TypeResolver.typesMatch
-import java.io.File
+import com.kingmang.ixion.api.SourceFile
 import java.lang.String
 import java.util.*
 import java.util.function.BiConsumer
@@ -35,9 +35,13 @@ import kotlin.Pair
  * Visitor for type checking and validation of AST nodes
  * Ensures type safety and resolves type information throughout the program
  */
-class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Context, ixFile: IxFile) :
-    Visitor<Optional<IxType>> {
-    private val file: File = ixFile.file
+class TypeCheckVisitor @JvmOverloads constructor(
+    private val ixApi: IxApi,
+    private val rootContext: Context,
+    ixFile: IxFile,
+    private val prelude: PreludeBindings = PreludeTypes.defaults
+) : Visitor<Optional<IxType>> {
+    private val file: SourceFile = ixFile.sourceFile
     private val functionStack = Stack<DefType>()
     private val inferredLambdaReturns = IdentityHashMap<DefType, MutableList<IxType>>()
     private var currentContext: Context
@@ -923,7 +927,7 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
 
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<IxType> {
         val expectedOption = (expectedType as? AdtType)?.takeIf {
-            it.declaration.id == PreludeTypes.option.id
+            it.declaration.id == prelude.option.id
         }
         val source = check(expression.left, expectedOption?.arguments?.single()?.let(::ListType))
         val index = check(expression.right, BuiltInType.INT)
@@ -932,7 +936,7 @@ class TypeCheckVisitor(private val ixApi: IxApi, private val rootContext: Contex
         }
         val elementType = when (source) {
             BuiltInType.STRING -> BuiltInType.STRING
-            is ListType -> PreludeTypes.option(source.contentType)
+            is ListType -> prelude.optionOf(source.contentType)
             else -> {
                 CannotApplyOperatorException().send(ixApi, file, expression, "[]", source.name, index.name)
                 return Optional.empty()

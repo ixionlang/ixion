@@ -4,6 +4,7 @@ import com.kingmang.ixion.api.Debugger.debug
 import com.kingmang.ixion.ast.UseStatement
 import com.kingmang.ixion.codegen.BytecodeGenerator
 import com.kingmang.ixion.codegen.JavaCodegenVisitor
+import com.kingmang.ixion.semantic.PreludeLoader
 import com.kingmang.ixion.semantic.SemanticVisitor
 import com.kingmang.ixion.semantic.DeclarationCollector
 import com.kingmang.ixion.exception.IxException
@@ -15,7 +16,6 @@ import com.kingmang.ixion.optimizer.BooleanAlgebraVisitor
 import com.kingmang.ixion.runtime.IxionExitException
 import com.kingmang.ixion.typechecker.TypeCheckVisitor
 import org.apache.commons.io.FilenameUtils
-import org.javatuples.Pair
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.FileOutputStream
@@ -65,7 +65,8 @@ data class IxApi(
     /** Shared semantic pipeline for JVM bytecode, Java source and diagnostics. */
     fun analyze(optimize: Boolean = false) {
         val sources = compilationSet!!.values.toList()
-        val declarations = DeclarationCollector(this, sources)
+        val prelude = PreludeLoader.load(this)
+        val declarations = DeclarationCollector(this, sources, prelude)
         declarations.collect()
         IxException.killIfErrors(this, "Correct declaration errors before checking bodies.")
         for (source in sources) {
@@ -76,7 +77,7 @@ data class IxApi(
         declarations.validatePublicSignatures()
         IxException.killIfErrors(this, "Correct exported signature errors before type checking.")
         for (source in sources) {
-            val checker = TypeCheckVisitor(this, source.rootContext, source)
+            val checker = TypeCheckVisitor(this, source.rootContext, source, prelude)
             source.statements.forEach {
                 checker.visit(it)
             }
@@ -92,6 +93,23 @@ data class IxApi(
         }
     }
 
+    // Check the complete set before writing anything, including for direct output()/outputJava() callers.
+    private fun validateOutputNames(sources: Collection<IxFile>) {
+        for (source in sources) {
+            if (source.isLibrary) continue
+            val base = FilenameUtils.removeExtension(source.fullRelativePath)
+            val root = Path.of(source.projectRoot, IxionConstant.OUT_DIR).toAbsolutePath().normalize()
+            val output = Path.of(root.toString(), base).normalize()
+            val namespace = root.relativize(output).firstOrNull()?.toString()
+            if (namespace.equals(LIBRARY_PACKAGE, ignoreCase = true)) {
+                throw CompilerError(
+                    "Cannot compile ${source.sourceFile.path}: $LIBRARY_PACKAGE is reserved for bundled modules",
+                    errorData
+                )
+            }
+        }
+    }
+
     /**
      * Outputs compiled bytecode to class files
      * @param compilationSet The set of files to output
@@ -100,6 +118,7 @@ data class IxApi(
 
     @Throws(CompilerError::class)
     fun output(compilationSet: MutableMap<String?, out IxFile>) {
+        validateOutputNames(compilationSet.values)
         val bytecodeGenerator = BytecodeGenerator()
         for (key in compilationSet.keys) {
             val source: IxFile = compilationSet[key]!!
@@ -173,6 +192,7 @@ data class IxApi(
      */
     @Throws(CompilerError::class)
     fun outputJava(compilationSet: MutableMap<String?, out IxFile>) {
+        validateOutputNames(compilationSet.values)
         for (key in compilationSet.keys) {
             val source: IxFile = compilationSet[key]!!
 
@@ -316,61 +336,59 @@ data class IxApi(
      */
     @Throws(FileNotFoundException::class)
     fun parse(projectRoot: String, relativePath: String, name: String?): IxFile {
+        val root = Path.of(projectRoot).toAbsolutePath().normalize()
         val source = IxFile(projectRoot, relativePath, name)
-        debug("Parsing `" + source.file.getName() + "`")
-
-        compilationSet!![FilenameUtils.separatorsToUnix(source.file.path)] = source
-
-        val imports: MutableList<Pair<String?, String?>> = ArrayList<Pair<String?, String?>>()
-
-        for (statement in source.statements) {
-            if (statement is UseStatement) {
-                val requestedUse = statement.stringLiteral.source
-                debug("\tFound module `" + requestedUse + "`")
-
-                val n = FilenameUtils.getName(requestedUse)
-                // Canonical imports are rooted at the project. Retain sibling-module
-                // lookup for existing programs using short local imports.
-                val root = Path.of(source.projectRoot).toAbsolutePath().normalize()
-                val rooted = root.resolve(requestedUse + IxionConstant.EXT).normalize()
-                val local = root.resolve(source.relativePath).resolve(requestedUse + IxionConstant.EXT).normalize()
-                val path = if (rooted.toFile().exists()) rooted else local
-                val normalizedPath = FilenameUtils.separatorsToUnix(path.toString())
-                if (File(normalizedPath).exists()) {
-                    val relative = root.relativize(path.parent).toString()
-                    imports.add(Pair.with<String?, String?>(relative, normalizedPath))
-                } else if (!Modules.modules.containsKey(n)) {
-                    ModuleNotFoundException().send(this, source.file, statement, n)
-                }
-            }
-        }
-
-        for (i in imports) {
-            val relative: String = i.getValue0()!!
-            val normalizedPath = i.getValue1()
-            val n = FilenameUtils.removeExtension(FilenameUtils.getName(normalizedPath))
-            if (!compilationSet.containsKey(normalizedPath)) {
-                debug("triggered parse, no key exists `" + normalizedPath + "`")
-                val next: IxFile?
-                try {
-                    next = parse(projectRoot, relative, n)
-                    source.addImport(normalizedPath, next)
-                } catch (e: FileNotFoundException) {
-                    e.printStackTrace()
-                    exit("Issues with building import tree.", 67)
-                }
-            } else {
-                source.addImport(normalizedPath, compilationSet[normalizedPath])
-            }
-        }
-
+        val key = source.file.absoluteFile.normalize().invariantSeparatorsPath
+        parseImports(root, key, source)
         return source
     }
 
+    private fun parseImports(root: Path, key: String, source: IxFile) {
+        // Register before descending so a cycle cannot parse the same module twice.
+        compilationSet!![key] = source
+        debug("Parsing `${source.sourceFile.path}`")
+        for (statement in source.statements.filterIsInstance<UseStatement>()) {
+            val module = statement.stringLiteral.source
+            val local = if (source.isLibrary) null else projectModule(root, source, module)
+            when {
+                local != null -> {
+                    val id = local.toFile().invariantSeparatorsPath
+                    val imported = compilationSet[id] ?: parse(
+                        source.projectRoot, root.relativize(local.parent).toString(), local.fileName.toString()
+                    )
+                    source.addImport(id, imported)
+                }
+                module in Modules.modules -> continue // Native signatures are bound in DeclarationCollector.
+                else -> {
+                    val id = "stdlib:$module"
+                    val imported = compilationSet[id] ?: libraryModule(root, source, id, module)
+                    if (imported != null) source.addImport(id, imported)
+                    else ModuleNotFoundException().send(this, source.sourceFile, statement, module)
+                }
+            }
+        }
+    }
 
+    private fun projectModule(root: Path, source: IxFile, module: String): Path? {
+        val rooted = root.resolve("$module.ix")
+        if (rooted.toFile().isFile) return rooted
+        val sibling = root.resolve(source.relativePath).resolve("$module.ix").normalize()
+        return sibling.takeIf { it.toFile().isFile }
+    }
 
+    private fun libraryModule(root: Path, source: IxFile, id: String, module: String): IxFile? {
+        if (module == "prelude") return null // Only PreludeLoader can introduce these declarations.
+        val resource = SourceFile.library(module) ?: return null
+        // '$' is legal on the JVM but cannot appear in Ixion import paths.
+        val directory = "$LIBRARY_PACKAGE/" + FilenameUtils.getPath(module)
+        val imported = IxFile(source.projectRoot, directory, FilenameUtils.getName(module), resource)
+        parseImports(root, id, imported)
+        return imported
+    }
 
     companion object {
+        private const val LIBRARY_PACKAGE = "\$stdlib"
+
         /**
          * Extracts class name from IxFile
          * @param file The IxFile object

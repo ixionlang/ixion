@@ -117,8 +117,86 @@ class DataLanguageTest {
             assertTrue(error.errorData.filterNotNull().all { it.line > 0 })
         }
     }
+    @Test fun source_option_module_handles_native_lists_and_skips_absent_callbacks() {
+        execute("""
+            use <std>
+            use <option>
+
+            def main() {
+                let xs = [10, 20]
+                let missing = std::get(xs, 5)
+                std::println(option::isSome(xs[0]))
+                std::println(option::isNone(missing))
+                std::println(option::unwrapOr(missing, -1))
+                std::println(option::map(xs[1], lambda (n) { return n > 10 }))
+                std::println(option::map(missing, lambda (n) { std::println("unexpected") return n }))
+                std::println(option::flatMap(xs[0], lambda (n) { return Option::Some(n + 1) }))
+                std::println(option::flatMap(missing, lambda (n) { std::println("unexpected") return xs[n] }))
+            }
+        """, "true\ntrue\n-1\nSome(true)\nNone()\nSome(11)\nNone()", optimize = true)
+    }
+
+    @Test fun source_result_module_preserves_errors_and_works_with_json() {
+        execute("""
+            use <std>
+            use <json>
+            use <result>
+
+            def check(n: int): Result[bool, string] {
+                return Result::Ok(n > 0)
+            }
+
+            def main() {
+                let good: Result[int, string] = Result::Ok(7)
+                let bad: Result[int, string] = Result::Err("offline")
+                std::println(result::isOk(json::parse("true")))
+                std::println(result::isErr(json::parse("!")))
+                std::println(result::unwrapOr(bad, -1))
+                std::println(result::map(good, lambda (x) { return x * 2 }))
+                std::println(result::map(bad, lambda (x) { std::println("unexpected") return x }))
+                std::println(result::flatMap(good, lambda (x) { return check(x) }))
+                std::println(result::flatMap(bad, lambda (x) { std::println("unexpected") return check(x) }))
+            }
+        """, "true\ntrue\n-1\nOk(14)\nErr(offline)\nOk(true)\nErr(offline)")
+    }
+
+    @Test fun source_modules_share_prelude_and_compile_once_per_project() {
+        val root = project("""
+            use <option>
+            use <domain/library>
+            def main() { option::isSome(library::value()) }
+        """, mapOf("domain/library" to """
+            use <option>
+            pub def value(): Option[int] { return Option::Some(1) }
+        """))
+        val api = IxApi()
+        val entry = api.parse(root.toString(), "", "program.ix")
+        api.analyze()
+        val sources = api.compilationSet!!.values
+        assertEquals(3, sources.size)
+        assertEquals(1, sources.count { it.isLibrary && it.name == "option" })
+        for (type in listOf("Option", "Result")) {
+            val shared = entry.rootContext.getType(type)
+            assertNotNull(shared)
+            sources.forEach { assertSame(shared, it.rootContext.getType(type)) }
+        }
+    }
+
+    @Test fun source_library_dependencies_are_isolated_from_project_modules() {
+        execute("""
+            use <std>
+            use <fixtures/lookup>
+            use <option>
+            def main() {
+                std::println(option::value())
+                std::println(lookup::firstOrZero([7]))
+                std::println(lookup::firstOrZero([]))
+            }
+        """, "42\n7\n0", mapOf("option" to "pub def value(): int { return 42 }"))
+    }
+
     @Test fun recursive_adt_and_nested_case() {
-        execute(Files.readString(Path.of("src/test/resources/conformance/valid/recursive-adt.ix")), "3")
+        execute(Files.readString(Path.of("src/test/ixion/conformance/valid/recursive-adt.ix")), "3")
     }
 
     @Test fun integer_case_uses_lookup_switch_and_preserves_guarded_matching() {
@@ -461,9 +539,9 @@ class DataLanguageTest {
     }
 
     @Test fun immutable_product_and_append_conformance() {
-        execute(Files.readString(Path.of("src/test/resources/conformance/valid/immutable-update.ix")), "1\n10")
-        execute(Files.readString(Path.of("src/test/resources/conformance/valid/list-aliasing.ix")), "2\n3")
-        reject(Files.readString(Path.of("src/test/resources/conformance/invalid/field-assignment.ix")), "mutation.field")
+        execute(Files.readString(Path.of("src/test/ixion/conformance/valid/immutable-update.ix")), "1\n10")
+        execute(Files.readString(Path.of("src/test/ixion/conformance/valid/list-aliasing.ix")), "2\n3")
+        reject(Files.readString(Path.of("src/test/ixion/conformance/invalid/field-assignment.ix")), "mutation.field")
         reject("use <std> def main() { let values = [1] std::push(values, 2) }", "list.immutable")
     }
 
@@ -586,10 +664,11 @@ class DataLanguageTest {
     @Test fun both_cli_targets_compile_and_execute_the_new_data_language() {
         val examples = mapOf(
             "recursive-adt.ix" to "3",
+            "stdlib.ix" to "40\nOk(true)",
             "functional-lists.ix" to "10\n4\nabsent\n104\n[1, 2, 3]"
         )
         for ((fixture, expected) in examples) for (target in listOf(emptyList(), listOf("--java"))) {
-            val source = Files.readString(Path.of("src/test/resources/conformance/valid/$fixture"))
+            val source = Files.readString(Path.of("src/test/ixion/conformance/valid/$fixture"))
             val root = project(source)
             val command = listOf(Path.of(System.getProperty("java.home"), "bin", "java").toString(),
                 "-cp", System.getProperty("java.class.path"), "com.kingmang.ixion.Ixion") + target + "program.ix"
@@ -815,7 +894,7 @@ class DataLanguageTest {
     }
 
     @Test fun nested_bool_coverage_and_guards_are_checked() {
-        reject(Files.readString(Path.of("src/test/resources/conformance/invalid/incomplete-pattern.ix")), "match.non_exhaustive")
+        reject(Files.readString(Path.of("src/test/ixion/conformance/invalid/incomplete-pattern.ix")), "match.non_exhaustive")
         reject("""
             def f(value: Option[int]): int {
                 return case value { Option::Some(x) if true => x, Option::None => 0, }

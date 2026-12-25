@@ -20,15 +20,12 @@ internal object JsonTypes {
         ))
     }
 
-    private val result = PreludeTypes.declaration("Result", listOf("T", "E")) { p ->
-        listOf(AdtVariant("Ok", listOf("value" to p[0])), AdtVariant("Err", listOf("error" to p[1])))
-    }
-
-    fun signature(function: DefType) {
+    @JvmOverloads
+    fun signature(function: DefType, prelude: PreludeBindings = PreludeTypes.defaults) {
         val (parameters, returns) = when (function.name) {
-            "parse" -> listOf("text" to BuiltInType.STRING) to result.applied(listOf(value, BuiltInType.STRING))
-            "stringify" -> listOf("value" to value) to result.applied(listOf(BuiltInType.STRING, BuiltInType.STRING))
-            "get" -> listOf("value" to value, "key" to BuiltInType.STRING) to PreludeTypes.option(value)
+            "parse" -> listOf("text" to BuiltInType.STRING) to prelude.resultOf(value, BuiltInType.STRING)
+            "stringify" -> listOf("value" to value) to prelude.resultOf(BuiltInType.STRING, BuiltInType.STRING)
+            "get" -> listOf("value" to value, "key" to BuiltInType.STRING) to prelude.optionOf(value)
             else -> error("Missing JSON signature: ${function.name}")
         }
         function.parameters.clear()

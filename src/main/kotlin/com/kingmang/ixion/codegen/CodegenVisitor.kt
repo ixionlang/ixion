@@ -29,12 +29,12 @@ import org.apache.commons.lang3.NotImplementedException
 import org.objectweb.asm.*
 import org.objectweb.asm.commons.GeneratorAdapter
 import org.objectweb.asm.commons.Method
-import java.io.File
+import com.kingmang.ixion.api.SourceFile
 import java.util.*
 
 class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFile, cw: ClassWriter) :
     Visitor<Optional<ClassWriter>> {
-    private val file: File
+    private val file: SourceFile
     private val cw: ClassWriter
     private val structWriters: MutableMap<StructType, ClassWriter> = HashMap()
     private val functionStack = Stack<DefType>()
@@ -45,7 +45,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
     init {
         this.currentContext = this.rootContext
         this.cw = cw
-        this.file = source.file
+        this.file = source.sourceFile
     }
 
     fun getStructWriters(): Map<StructType, ClassWriter> {
@@ -1021,7 +1021,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         } else {
             ImplementationException().send(
                 api,
-                source.file,
+                source.sourceFile,
                 expression,
                 "This should never happen. All literals should be builtin, for now."
             )

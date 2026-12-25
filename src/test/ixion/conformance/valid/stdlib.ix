@@ -1,0 +1,12 @@
+use <std>
+use <option>
+use <result>
+
+def main() {
+    let numbers = [10, 20]
+    let doubled = option::map(numbers[1], lambda (n) { return n * 2 })
+    std::println(option::unwrapOr(doubled, 0))
+
+    let score: Result[int, string] = Result::Ok(7)
+    std::println(result::map(score, lambda (n) { return n > 5 }))
+}

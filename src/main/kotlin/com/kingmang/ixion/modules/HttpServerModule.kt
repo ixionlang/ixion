@@ -1,6 +1,7 @@
 package com.kingmang.ixion.modules
 
 import com.kingmang.ixion.runtime.AdtValue
+import com.kingmang.ixion.runtime.PreludeValues
 import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.TupleValue
 import com.kingmang.ixion.runtime.fieldAs
@@ -25,7 +26,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 object HttpServerModule {
     private val pairTag = TypeTags.constant(HttpServerSignatures.pair)
     private val requestTag = TypeTags.constant(HttpServerSignatures.request)
-    private const val RESULT_TAG = "<prelude>::Result[unit,string]"
     private val headerName = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
     private val managedHeaders = setOf("content-length", "transfer-encoding", "connection")
 
@@ -71,12 +71,12 @@ object HttpServerModule {
             Runtime.getRuntime().addShutdownHook(shutdownHook)
             server.start()
             finished.await()
-            return AdtValue(RESULT_TAG, "Ok", arrayOf(UnitValue))
+            return PreludeValues.ok("unit", UnitValue)
         } catch (_: InterruptedException) {
             // Clear interruption during cleanup, then restore it for the caller.
             stop()
             Thread.currentThread().interrupt()
-            return AdtValue(RESULT_TAG, "Ok", arrayOf(UnitValue))
+            return PreludeValues.ok("unit", UnitValue)
         } catch (error: IOException) {
             return failure(error.message ?: "HTTP server I/O failure")
         } catch (error: IllegalArgumentException) {
@@ -93,7 +93,7 @@ object HttpServerModule {
         }
     }
 
-    private fun failure(message: String) = AdtValue(RESULT_TAG, "Err", arrayOf(message))
+    private fun failure(message: String) = PreludeValues.err("unit", message)
 
     private class BadRequest(val status: Int, message: String) : RuntimeException(message)
 

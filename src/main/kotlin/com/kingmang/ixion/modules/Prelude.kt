@@ -3,6 +3,7 @@ package com.kingmang.ixion.modules
 import com.kingmang.ixion.exception.Panic
 import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.AdtValue
+import com.kingmang.ixion.runtime.PreludeValues
 import com.kingmang.ixion.runtime.ixfunction.IxFunction2
 import com.kingmang.ixion.runtime.ixfunction.IxFunction1
 import java.util.*
@@ -60,23 +61,19 @@ object Prelude {
     fun concat(left: IxListWrapper, right: IxListWrapper): IxListWrapper =
         IxListWrapper(left.toList() + right.toList(), left.name)
 
-    private fun option(type: String, present: Boolean, value: Any? = null): AdtValue =
-        AdtValue("<prelude>::Option[$type]", if (present) "Some" else "None",
-            if (present) arrayOf(value) else emptyArray())
-
     @JvmStatic
     fun get(values: IxListWrapper, index: Int): AdtValue =
-        if (index >= 0 && index < values.size()) option(values.name, true, values.element(index))
-        else option(values.name, false)
+        if (index >= 0 && index < values.size()) PreludeValues.some(values.name, values.element(index))
+        else PreludeValues.none(values.name)
 
     @JvmStatic
     fun updated(values: IxListWrapper, index: Int, value: Any?): AdtValue {
         if (index < 0 || index >= values.size()) {
-            return option(values.name + "[]", false)
+            return PreludeValues.none(values.name + "[]")
         }
         val result = values.toMutableList()
         result[index] = value
-        return option(values.name + "[]", true, IxListWrapper(result, values.name))
+        return PreludeValues.some(values.name + "[]", IxListWrapper(result, values.name))
     }
 
     @JvmStatic
