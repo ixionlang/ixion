@@ -77,6 +77,20 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, expected, optimize = optimize)
     }
 
+    @Test fun integer_overflow_agrees_with_and_without_optimization() {
+        val source = """
+            use <std>
+            def main() {
+                std::println(2147483647 + 1)
+                std::println((-2147483647 - 1) - 1)
+                std::println(50000 * 50000)
+                std::println((2147483647 + 1) / 2)
+            }
+        """
+        val expected = "-2147483648\n2147483647\n-1794967296\n-1073741824"
+        for (optimize in listOf(false, true)) execute(source, expected, optimize = optimize)
+    }
+
     private fun project(source: String, modules: Map<String, String> = emptyMap()): Path {
         val root = Files.createTempDirectory(temporary, "data")
         Files.writeString(root.resolve("program.ix"), source.trimIndent())
