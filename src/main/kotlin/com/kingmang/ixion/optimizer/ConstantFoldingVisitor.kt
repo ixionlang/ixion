@@ -70,8 +70,28 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
         return null
     }
 
+    private fun intOperand(token: Token): Int =
+        if (token.type == TokenType.CHAR) token.source.single().code else token.source.toInt()
+
     /** Evaluates numeric literals using the checked result type, leaving division by zero intact. */
     private fun foldNumeric(original: BinaryExpression, left: Token, right: Token, op: TokenType, resultHint: com.kingmang.ixion.runtime.IxType): Expression? {
+        if (resultHint == BuiltInType.CHAR) return null
+
+        // JVM integer arithmetic wraps on overflow. Double.toInt() would clamp instead.
+        if (resultHint == BuiltInType.INT && op != TokenType.POW) {
+            val a = intOperand(left)
+            val b = intOperand(right)
+            val value = when (op) {
+                TokenType.ADD -> a + b
+                TokenType.SUB -> a - b
+                TokenType.MUL -> a * b
+                TokenType.DIV -> if (b == 0) return null else a / b
+                TokenType.MOD -> if (b == 0) return null else a % b
+                else -> return null
+            }
+            return makeLiteral(original, TokenType.INT, value.toString(), BuiltInType.INT)
+        }
+
         val resultType = when (resultHint) {
             BuiltInType.INT -> TokenType.INT
             BuiltInType.FLOAT -> TokenType.FLOAT
@@ -92,28 +112,8 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
             TokenType.ADD -> numericLiteral(original, resultType, l + r)
             TokenType.SUB -> numericLiteral(original, resultType, l - r)
             TokenType.MUL -> numericLiteral(original, resultType, l * r)
-            TokenType.DIV -> {
-                if (r == 0.0) {
-                    null
-                } else {
-                    if (resultType == TokenType.INT) {
-                        makeLiteral(original, TokenType.INT, (left.source.toInt() / right.source.toInt()).toString(), BuiltInType.INT)
-                    } else {
-                        numericLiteral(original, resultType, l / r)
-                    }
-                }
-            }
-            TokenType.MOD -> {
-                if (r == 0.0) {
-                    null
-                } else {
-                    if (resultType == TokenType.INT) {
-                        makeLiteral(original, TokenType.INT, (left.source.toInt() % right.source.toInt()).toString(), BuiltInType.INT)
-                    } else {
-                        numericLiteral(original, resultType, l % r)
-                    }
-                }
-            }
+            TokenType.DIV -> if (r == 0.0) null else numericLiteral(original, resultType, l / r)
+            TokenType.MOD -> if (r == 0.0) null else numericLiteral(original, resultType, l % r)
             TokenType.POW -> numericLiteral(original, resultType, l.pow(r))
             TokenType.GT -> booleanLiteral(original, l > r)
             TokenType.GE -> booleanLiteral(original, l >= r)

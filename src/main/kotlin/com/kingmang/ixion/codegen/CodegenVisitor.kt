@@ -605,7 +605,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
 
                     if (cmpType === Type.DOUBLE_TYPE) {
                         ga.visitInsn(Opcodes.DREM)
-                    } else if (cmpType === Type.INT_TYPE) {
+                    } else if (cmpType === Type.INT_TYPE || cmpType === Type.CHAR_TYPE) {
                         ga.visitInsn(Opcodes.IREM)
                     } else if (cmpType === Type.FLOAT_TYPE) {
                         ga.visitInsn(Opcodes.FREM)

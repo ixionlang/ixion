@@ -27,6 +27,51 @@ class OptimizationVisitorsTest {
     private fun literal(type: TokenType, source: String, checkedType: BuiltInType): Expression =
         LiteralExpression(position, Token(type, 3, 7, source)).also { it.realType = checkedType }
 
+    @Test fun integer_folding_wraps_at_signed_32_bit_boundaries() {
+        fun int(value: Int) = literal(TokenType.INT, value.toString(), BuiltInType.INT)
+        fun assertFold(left: Int, op: TokenType, right: Int, expected: Int) {
+            val input = binary(int(left), op, int(right))
+            val result = ConstantFoldingVisitor().rewriteExpression(input) as LiteralExpression
+            assertEquals(expected.toString(), result.literal.source, "$left $op $right")
+            assertEquals(TokenType.INT, result.literal.type)
+            assertEquals(BuiltInType.INT, result.realType)
+            assertEquals(position, result.position)
+        }
+
+        assertFold(Int.MAX_VALUE, TokenType.ADD, 1, Int.MIN_VALUE)
+        assertFold(Int.MIN_VALUE, TokenType.SUB, 1, Int.MAX_VALUE)
+        assertFold(50_000, TokenType.MUL, 50_000, -1_794_967_296)
+        assertFold(Int.MAX_VALUE, TokenType.MUL, Int.MAX_VALUE, 1)
+        assertFold(Int.MIN_VALUE, TokenType.DIV, -1, Int.MIN_VALUE)
+        assertFold(Int.MIN_VALUE, TokenType.MOD, -1, 0)
+        for (op in listOf(TokenType.DIV, TokenType.MOD)) {
+            val input = binary(int(1), op, int(0))
+            assertTrue(ConstantFoldingVisitor().rewriteExpression(input) is BinaryExpression)
+        }
+    }
+
+    @Test fun integer_folding_widens_char_to_its_code_unit_before_addition() {
+        val max = literal(TokenType.INT, Int.MAX_VALUE.toString(), BuiltInType.INT)
+        val digit = literal(TokenType.CHAR, "1", BuiltInType.CHAR)
+        for ((left, right) in listOf(max to digit, digit to max)) {
+            val input = binary(left, TokenType.ADD, right).also { it.realType = BuiltInType.INT }
+            val result = ConstantFoldingVisitor().rewriteExpression(input) as LiteralExpression
+            assertEquals("-2147483600", result.literal.source)
+            assertEquals(TokenType.INT, result.literal.type)
+            assertEquals(BuiltInType.INT, result.realType)
+        }
+    }
+
+    @Test fun char_arithmetic_stays_unfolded_even_for_digits() {
+        fun char(value: String) = literal(TokenType.CHAR, value, BuiltInType.CHAR)
+        for ((left, right) in listOf("a" to "b", "1" to "2")) {
+            val input = binary(char(left), TokenType.ADD, char(right))
+            val result = ConstantFoldingVisitor().rewriteExpression(input)
+            assertTrue(result is BinaryExpression)
+            assertEquals(BuiltInType.CHAR, result.realType)
+        }
+    }
+
     /** Ensures neither pass performs the other's rules and constant folding still handles boolean XOR. */
     @Test fun visitors_apply_independent_optimization_rules() {
         val a = variable("a")
