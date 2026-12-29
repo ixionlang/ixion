@@ -91,6 +91,20 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, expected, optimize = optimize)
     }
 
+    @Test fun char_remainder_uses_code_units_with_and_without_optimization() {
+        for (optimize in listOf(false, true)) {
+            val root = project("""
+                def remainder(): char { return '9' % '2' }
+                def main() {}
+            """)
+            val name = compile(root, java = false, optimize = optimize)
+            URLClassLoader(arrayOf(root.resolve(".out").toUri().toURL()), javaClass.classLoader).use { loader ->
+                val result = loader.loadClass(name).getMethod("_remainder").invoke(null) as Char
+                assertEquals(7, result.code, "57 % 50, optimize=$optimize")
+            }
+        }
+    }
+
     private fun project(source: String, modules: Map<String, String> = emptyMap()): Path {
         val root = Files.createTempDirectory(temporary, "data")
         Files.writeString(root.resolve("program.ix"), source.trimIndent())
