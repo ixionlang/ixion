@@ -75,6 +75,8 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
 
     /** Evaluates numeric literals using the checked result type, leaving division by zero intact. */
     private fun foldNumeric(original: BinaryExpression, left: Token, right: Token, op: TokenType, resultHint: com.kingmang.ixion.runtime.IxType): Expression? {
+        if (resultHint == BuiltInType.CHAR) return null
+
         // JVM integer arithmetic wraps on overflow. Double.toInt() would clamp instead.
         if (resultHint == BuiltInType.INT && op != TokenType.POW) {
             val a = intOperand(left)
