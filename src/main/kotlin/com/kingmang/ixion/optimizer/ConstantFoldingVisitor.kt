@@ -106,13 +106,16 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
             }
         }
 
+        // Math.pow takes two doubles even when its result is stored as a float.
+        val useFloatOperands = resultType == TokenType.FLOAT && op != TokenType.POW
+
         fun operand(token: Token): Double {
             val value = when (token.type) {
                 TokenType.CHAR, TokenType.INT -> intOperand(token).toDouble()
                 TokenType.FLOAT -> token.source.toFloat().toDouble()
                 else -> token.source.toDouble()
             }
-            return if (resultType == TokenType.FLOAT) value.toFloat().toDouble() else value
+            return if (useFloatOperands) value.toFloat().toDouble() else value
         }
 
         val l = operand(left)

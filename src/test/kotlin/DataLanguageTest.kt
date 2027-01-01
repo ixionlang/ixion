@@ -92,6 +92,22 @@ class DataLanguageTest {
     }
 
     @Test
+    fun exponentiation_preserves_exponent_precision_before_rounding_the_result() {
+        val source = """
+            use <std>
+            def main() {
+                std::println((-1.0f) ** 16777217)
+                std::println((-1.0f) ** 16777216)
+                std::println((-1.0f) ** 16777217.0d)
+                std::println((-1.0f) ** 16777217.0f)
+            }
+        """
+        for (optimize in listOf(false, true)) {
+            execute(source, "-1.0\n1.0\n-1.0\n1.0", optimize = optimize)
+        }
+    }
+
+    @Test
     fun numeric_promotion_preserves_precision_and_evaluation_order() {
         val source = """
             use <std>
