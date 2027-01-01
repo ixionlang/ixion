@@ -4,27 +4,25 @@ import com.kingmang.ixion.api.Debugger.debug
 import com.kingmang.ixion.ast.UseStatement
 import com.kingmang.ixion.codegen.BytecodeGenerator
 import com.kingmang.ixion.codegen.JavaCodegenVisitor
-import com.kingmang.ixion.semantic.PreludeLoader
-import com.kingmang.ixion.semantic.SemanticVisitor
-import com.kingmang.ixion.semantic.DeclarationCollector
 import com.kingmang.ixion.exception.IxException
 import com.kingmang.ixion.exception.IxException.CompilerError
 import com.kingmang.ixion.exception.ModuleNotFoundException
 import com.kingmang.ixion.modules.Modules
-import com.kingmang.ixion.optimizer.ConstantFoldingVisitor
 import com.kingmang.ixion.optimizer.BooleanAlgebraVisitor
+import com.kingmang.ixion.optimizer.ConstantFoldingVisitor
 import com.kingmang.ixion.runtime.IxionExitException
+import com.kingmang.ixion.semantic.DeclarationCollector
+import com.kingmang.ixion.semantic.PreludeLoader
+import com.kingmang.ixion.semantic.SemanticVisitor
 import com.kingmang.ixion.typechecker.TypeCheckVisitor
-import org.apache.commons.io.FilenameUtils
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
 import java.io.FileWriter
 import java.io.IOException
-import java.io.OutputStream
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
-
+import org.apache.commons.io.FilenameUtils
 
 @JvmRecord
 data class IxApi(
@@ -47,19 +45,17 @@ data class IxApi(
      */
     @Throws(FileNotFoundException::class, CompilerError::class)
     fun compile(projectRoot: String, filename: String?, optimize: Boolean = false): String {
-        val relativePath = FilenameUtils.getPath(filename)
-        val name = FilenameUtils.getName(filename)
-
-        val entry = parse(projectRoot, relativePath, name)
-        IxException.killIfErrors(this, "Correct parser errors before continuing.")
-
-        analyze(optimize)
-
+        val entry = analyzeEntry(projectRoot, filename, optimize)
         output(compilationSet!!)
+        return entry.fullRelativePath.replace('/', '.')
+    }
 
-        val base = entry.fullRelativePath
-
-        return base.replace("/", ".")
+    private fun analyzeEntry(root: String, filename: String?, optimize: Boolean): IxFile {
+        val path = FilenameUtils.separatorsToUnix(requireNotNull(filename))
+        val entry = parse(root, FilenameUtils.getPath(path), FilenameUtils.getName(path))
+        IxException.killIfErrors(this, "Parsing failed.")
+        analyze(optimize)
+        return entry
     }
 
     /** Shared semantic pipeline for JVM bytecode, Java source and diagnostics. */
@@ -82,7 +78,7 @@ data class IxApi(
                 checker.visit(it)
             }
         }
-        IxException.killIfErrors(this, "Correct type errors before compilation can complete.")
+        IxException.killIfErrors(this, "Type checking failed.")
         if (optimize) {
             sources.forEach {
                 ConstantFoldingVisitor().optimize(it)
@@ -119,47 +115,25 @@ data class IxApi(
     @Throws(CompilerError::class)
     fun output(compilationSet: MutableMap<String?, out IxFile>) {
         validateOutputNames(compilationSet.values)
-        val bytecodeGenerator = BytecodeGenerator()
-        for (key in compilationSet.keys) {
-            val source: IxFile = compilationSet[key]!!
-            val allByteUnits = bytecodeGenerator.generate(this, source)
-            IxException.killIfErrors(this, "Correct build errors before compilation can complete.")
+        val generator = BytecodeGenerator()
+        for (source in compilationSet.values) {
+            val (module, structures) = generator.generate(this, source)
+            IxException.killIfErrors(this, "JVM code generation failed.")
 
-            val byteUnit = allByteUnits.first.toByteArray()
+            val directory = Path.of(source.projectRoot, IxionConstant.OUT_DIR)
             val base = FilenameUtils.removeExtension(source.fullRelativePath)
-            var fileName = Path.of(source.projectRoot, IxionConstant.OUT_DIR, "$base.class").toString()
-            var tmp = File(fileName)
-            tmp.getParentFile().mkdirs()
-            var output: OutputStream?
             try {
-                output = FileOutputStream(fileName)
-                output.write(byteUnit)
-                output.close()
-            } catch (_: IOException) {
-                exit("The above call to mkdirs() should have worked.", 9)
-            }
-
-            for (p in allByteUnits.second.entries) {
-                val type = p.key
-                val writer = p.value
-
-                val innerName = source.fullRelativePath + "$" + type.name
-
-                fileName = Path.of(source.projectRoot, IxionConstant.OUT_DIR, "$innerName.class").toString()
-                tmp = File(fileName)
-                tmp.getParentFile().mkdirs()
-                try {
-                    output = FileOutputStream(fileName)
-                    output.write(writer.toByteArray())
-                    output.close()
-                } catch (_: IOException) {
-                    exit("The above call to mkdirs() should have worked.", 9)
+                Files.createDirectories(directory.resolve("$base.class").parent)
+                Files.write(directory.resolve("$base.class"), module.toByteArray())
+                for ((type, writer) in structures) {
+                    val name = base + "$" + type.name
+                    Files.write(directory.resolve("$name.class"), writer.toByteArray())
                 }
+            } catch (error: IOException) {
+                exit("Cannot write $base to $directory: ${error.message}", 9)
             }
         }
     }
-
-
 
     /**
      * Compiles Ixion code to Java source code
@@ -171,18 +145,9 @@ data class IxApi(
      */
     @Throws(FileNotFoundException::class, CompilerError::class)
     fun compileToJava(projectRoot: String, filename: String?, optimize: Boolean = false): String {
-        val relativePath = FilenameUtils.getPath(filename)
-        val name = FilenameUtils.getName(filename)
-
-        val entry = parse(projectRoot, relativePath, name)
-        IxException.killIfErrors(this, "Correct parser errors before continuing.")
-
-        analyze(optimize)
-
+        val entry = analyzeEntry(projectRoot, filename, optimize)
         outputJava(compilationSet!!)
-
-        val base = entry.fullRelativePath
-        return base.replace("/", ".")
+        return entry.fullRelativePath.replace('/', '.')
     }
 
     /**
@@ -246,15 +211,8 @@ data class IxApi(
      */
     @Throws(FileNotFoundException::class, CompilerError::class)
     fun compileToGo(projectRoot: String, filename: String?, optimize: Boolean = false): String {
-        val relativePath = FilenameUtils.getPath(filename)
-        val name = FilenameUtils.getName(filename)
-
-        val entry = parse(projectRoot, relativePath, name)
-        IxException.killIfErrors(this, "Correct parser errors before continuing.")
-
-        analyze(optimize)
-        val base = entry.fullRelativePath
-        return base.replace("/", ".")
+        val entry = analyzeEntry(projectRoot, filename, optimize)
+        return entry.fullRelativePath.replace('/', '.')
     }
 
     /**

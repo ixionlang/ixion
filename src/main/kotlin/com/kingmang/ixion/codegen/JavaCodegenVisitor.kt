@@ -3,17 +3,23 @@ package com.kingmang.ixion.codegen
 import com.kingmang.ixion.Visitor
 import com.kingmang.ixion.api.Context
 import com.kingmang.ixion.api.IxApi
-import com.kingmang.ixion.api.IxApi.Companion.getClassName
 import com.kingmang.ixion.api.IxFile
+import com.kingmang.ixion.api.IxionConstant.Mutability
 import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.lexer.TokenType
 import com.kingmang.ixion.runtime.*
 import com.kingmang.ixion.typechecker.Coercions
-import com.kingmang.ixion.typechecker.TypeTags
 import com.kingmang.ixion.typechecker.TagExpression
-import com.kingmang.ixion.api.IxionConstant.Mutability
+import com.kingmang.ixion.typechecker.TypeTags
+import com.kingmang.ixion.types.ExternalType
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.TupleType
+import com.kingmang.ixion.types.TypeParameter
+import com.kingmang.ixion.types.UnionType
 import java.util.*
 import kotlin.math.max
+import com.kingmang.ixion.types.Type as LanguageType
 
 class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) : Visitor<Optional<String>> {
     private var currentContext: Context?
@@ -21,8 +27,6 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
     private var indentLevel = 0
     private val functionStack = Stack<DefType?>()
     val structClasses: MutableMap<String?, String?> = HashMap<String?, String?>()
-    private val localMaps: MutableMap<DefType?, MutableMap<String?, Int?>?> =
-        HashMap<DefType?, MutableMap<String?, Int?>?>()
 
     init {
         this.currentContext = source.rootContext
@@ -85,25 +89,25 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
-    private fun boxed(type: IxType): String = when (type) {
-        BuiltInType.INT -> "Integer"
-        BuiltInType.FLOAT -> "Float"
-        BuiltInType.DOUBLE -> "Double"
-        BuiltInType.BOOLEAN -> "Boolean"
-        BuiltInType.CHAR -> "Character"
-        BuiltInType.VOID, UnitType -> "com.kingmang.ixion.runtime.UnitValue"
-        NeverType -> "Object"
+    private fun boxed(type: LanguageType): String = when (type) {
+        PrimitiveType.INT -> "Integer"
+        PrimitiveType.FLOAT -> "Float"
+        PrimitiveType.DOUBLE -> "Double"
+        PrimitiveType.BOOLEAN -> "Boolean"
+        PrimitiveType.CHAR -> "Character"
+        PrimitiveType.UNIT -> "com.kingmang.ixion.runtime.UnitValue"
+        PrimitiveType.NEVER -> "Object"
         else -> getJavaTypeName(type) ?: "Object"
     }
 
-    private fun objectCast(type: IxType, value: String): String {
+    private fun objectCast(type: LanguageType, value: String): String {
         val base = "((" + boxed(type) + ")(" + value + "))"
         return base + when (type) {
-            BuiltInType.INT -> ".intValue()"
-            BuiltInType.FLOAT -> ".floatValue()"
-            BuiltInType.DOUBLE -> ".doubleValue()"
-            BuiltInType.BOOLEAN -> ".booleanValue()"
-            BuiltInType.CHAR -> ".charValue()"
+            PrimitiveType.INT -> ".intValue()"
+            PrimitiveType.FLOAT -> ".floatValue()"
+            PrimitiveType.DOUBLE -> ".doubleValue()"
+            PrimitiveType.BOOLEAN -> ".booleanValue()"
+            PrimitiveType.CHAR -> ".charValue()"
             else -> ""
         }
     }
@@ -135,7 +139,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
-    private fun tags(types: List<IxType>): String =
+    private fun tags(types: List<LanguageType>): String =
         types.joinToString(", ", "new String[]{", "}") {
             tag(TypeTags.expression(it))
         }
@@ -152,9 +156,9 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         print("})")
     }
 
-    private fun emitExpected(expression: Expression, expected: IxType) {
+    private fun emitExpected(expression: Expression, expected: LanguageType) {
         val actual = expression.realType
-        if (actual === NeverType) {
+        if (actual === PrimitiveType.NEVER) {
             print(objectCast(expected, render(expression)))
             return
         }
@@ -169,7 +173,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
         val target =
             if (expected is UnionType && actual !is UnionType) Coercions.unionTarget(expected, actual) else expected
-        if (target is BuiltInType && actual is BuiltInType && target != actual && target.isNumeric && actual.isNumeric) {
+        if (target is PrimitiveType && actual is PrimitiveType && target != actual && target.isNumeric && actual.isNumeric) {
             print("((" + getJavaTypeName(target) + ") (")
             expression.accept(this)
             print("))")
@@ -254,7 +258,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
 
     override fun visitBlockExpression(expression: BlockExpression): Optional<String> {
         expression.block.accept(this)
-        if (expression.realType !== NeverType) {
+        if (expression.realType !== PrimitiveType.NEVER) {
             indent()
             print("return ")
             if (expression.result == null) {
@@ -309,7 +313,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
                 indentLevel++
             }
             branch.body.block.accept(this)
-            if (branch.body.realType !== NeverType) {
+            if (branch.body.realType !== PrimitiveType.NEVER) {
                 indent()
                 print("return ")
                 if (branch.body.result == null) {
@@ -364,6 +368,13 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
 
     /** Emits a parenthesized binary expression so Java precedence preserves the checked AST. */
     override fun visitBinaryExpr(expression: BinaryExpression): Optional<String> {
+        if (expression.operator.type == TokenType.POW) {
+            val type = expression.resolvedType<PrimitiveType>().typeClass.name
+            print("(($type) Math.pow(${render(expression.left)}, ${render(expression.right)}))")
+            return Optional.empty()
+        }
+        val charResult = expression.realType == PrimitiveType.CHAR
+        if (charResult) print("((char)")
         print("(")
         expression.left.accept(this)
 
@@ -388,6 +399,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         print(operator)
         expression.right.accept(this)
         print(")")
+        if (charResult) print(")")
         return Optional.empty()
     }
 
@@ -402,43 +414,27 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
             is LambdaType -> callee.returnType
             else -> null
         }
-        val unit = declaredResult === BuiltInType.VOID || declaredResult === UnitType
-        val never = declaredResult === NeverType
-        val erased = declaredResult is GenericType
+        val unit = declaredResult === PrimitiveType.UNIT
+        val never = declaredResult === PrimitiveType.NEVER
+        val erased = declaredResult is TypeParameter
         if (unit || never) {
-            print("((java.util.function.Supplier<" + (if (never) "Object" else boxed(UnitType)) + ">) () -> { ")
+            print("((java.util.function.Supplier<" + (if (never) "Object" else boxed(PrimitiveType.UNIT)) + ">) () -> { ")
         }
         if (erased) {
             print("((" + boxed(expression.realType) + ")(")
         }
         when (callee) {
             is DefType -> {
-                val owner =
-                    if (callee.glue) callee.owner!!.replace('/', '.') else callee.external?.fullRelativePath?.replace(
-                        '/',
-                        '.'
-                    )
-                if (owner != null && owner != source.fullRelativePath.replace('/', '.')) {
-                    print("$owner.")
+                if (callee.owner != source.fullRelativePath) {
+                    print(callee.owner.replace('/', '.') + ".")
                 }
-                print((if (callee.glue) (if (callee.isPrefixed) "_" else "") else "_") + callee.name + "(")
-                for (index in expression.arguments.indices) {
-                    if (index > 0) {
-                        print(", ")
-                    }
-                    val substitutions =
-                        callee.generics.mapIndexed { i, name ->
-                            GenericType(name, callee.declarationId, i)
-                        }
-                            .associateWith {
-                                expression.specialization[it.key] ?: it
-                            }
-                    emitExpected(
-                        expression.arguments[index],
-                        TypeSubstitution.apply(callee.parameters[index].second, substitutions)
-                    )
+                print(callee.methodName + "(")
+                val parameters = callee.parameterTypes(expression.specialization)
+                for ((index, argument) in expression.arguments.withIndex()) {
+                    if (index > 0) print(", ")
+                    emitExpected(argument, parameters[index])
                 }
-                if (callee.hasGenerics() && (!callee.glue || callee.reifiedNative)) {
+                if (callee.takesTypeTags) {
                     if (expression.arguments.isNotEmpty()) {
                         print(", ")
                     }
@@ -492,7 +488,6 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
-
     override fun visitEmpty(expression: EmptyExpression): Optional<String> {
         return Optional.empty()
     }
@@ -531,7 +526,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<String> {
         val base = render(expression.left)
         val index = render(expression.right)
-        if (expression.left.realType === BuiltInType.STRING) {
+        if (expression.left.realType === PrimitiveType.STRING) {
             print("String.valueOf($base.charAt($index))")
         } else {
             print("com.kingmang.ixion.modules.Prelude.get($base, $index)")
@@ -540,29 +535,15 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
     }
 
     override fun visitLiteralExpr(expression: LiteralExpression): Optional<String> {
-        if (expression.realType is BuiltInType) {
-            when (expression.realType) {
-                BuiltInType.STRING -> print(quoted(expression.literal.source))
-                BuiltInType.CHAR -> {
-                    val escapedChar: String = getEscapedChar(expression)
-                    print("'$escapedChar'")
-                }
-
-                BuiltInType.FLOAT -> print(expression.literal.source.removeSuffix("f") + "f")
-                BuiltInType.DOUBLE -> print(expression.literal.source.removeSuffix("d") + "d")
-                else -> print(expression.literal.source)
-            }
-        } else {
-            when (expression.literal.type) {
-                TokenType.CHAR -> {
-                    val escapedChar: String = getEscapedChar(expression)
-                    print("'$escapedChar'")
-                }
-
-                TokenType.STRING -> print(quoted(expression.literal.source))
-                else -> print(expression.literal.source)
-            }
+        val token = expression.literal
+        val text = when (token.type) {
+            TokenType.STRING -> quoted(token.source)
+            TokenType.CHAR -> "'${getEscapedChar(expression)}'"
+            TokenType.FLOAT -> token.source.removeSuffix("f") + "f"
+            TokenType.DOUBLE -> token.source.removeSuffix("d") + "d"
+            else -> token.source
         }
+        print(text)
         return Optional.empty()
     }
 
@@ -605,7 +586,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
             val raw = if (type is AppliedStructType) type.base else type
             val name = expression.identifiers[index].identifier.source
             value = objectCast(
-                expression.typeChain[index + 1]!!,
+                expression.typeChain[index + 1],
                 "($value).ixField(${raw.parameters.indexOfFirst {
                     it.first == name
                 }})"
@@ -750,11 +731,11 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         } else {
             indent()
             print("for (Object ixItem$id : ")
-            if (statement.expression.realType === BuiltInType.STRING) {
+            if (statement.expression.realType === PrimitiveType.STRING) {
                 print("com.kingmang.ixion.runtime.DataIterables.characters(")
             }
             statement.expression.accept(this)
-            if (statement.expression.realType === BuiltInType.STRING) {
+            if (statement.expression.realType === PrimitiveType.STRING) {
                 print(")")
             }
             print(") {\n")
@@ -781,7 +762,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         val previousDepth = caseDepth
         caseDepth = 0
         val unit =
-            function.returnType === BuiltInType.VOID || function.returnType === UnitType || function.returnType === NeverType
+            function.returnType === PrimitiveType.UNIT || function.returnType === PrimitiveType.NEVER
         val resultType = if (unit) "void" else getJavaTypeName(function.returnType)
         indent()
         print("public static ")
@@ -830,18 +811,19 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
-    private fun getWrapperTypeName(type: IxType): String? {
+    private fun getWrapperTypeName(type: LanguageType): String? {
         return when (type) {
-            is BuiltInType -> {
+            is PrimitiveType -> {
                 when (type) {
-                    BuiltInType.CHAR -> "Character"
-                    BuiltInType.INT -> "Integer"
-                    BuiltInType.FLOAT -> "Float"
-                    BuiltInType.DOUBLE -> "Double"
-                    BuiltInType.BOOLEAN -> "Boolean"
-                    BuiltInType.STRING -> "String"
-                    BuiltInType.VOID -> "Void"
-                    BuiltInType.ANY -> "Object"
+                    PrimitiveType.CHAR -> "Character"
+                    PrimitiveType.INT -> "Integer"
+                    PrimitiveType.FLOAT -> "Float"
+                    PrimitiveType.DOUBLE -> "Double"
+                    PrimitiveType.BOOLEAN -> "Boolean"
+                    PrimitiveType.STRING -> "String"
+                    PrimitiveType.UNIT -> "com.kingmang.ixion.runtime.UnitValue"
+                    PrimitiveType.NEVER -> "Object"
+                    PrimitiveType.ANY -> "Object"
                 }
             }
 
@@ -871,7 +853,6 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
-
     override fun visitParameterStmt(statement: ParameterStatement): Optional<String> {
         return Optional.empty()
     }
@@ -879,7 +860,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
     override fun visitReturnStmt(statement: ReturnStatement): Optional<String> {
         val function = functionStack.peek()!!
         val value = statement.expression
-        val unit = function.returnType === BuiltInType.VOID || function.returnType === UnitType
+        val unit = function.returnType === PrimitiveType.UNIT
         indent()
         if (caseDepth > 0) {
             print("throw new com.kingmang.ixion.runtime.CaseReturn(")
@@ -904,6 +885,8 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
             print(";\n")
         } else if (unit) {
             if (value != null && value !is EmptyExpression && value !is UnitExpression) {
+                // Java rejects a bare variable or field as an expression statement.
+                print("var ixDiscard${dataCounter++} = ")
                 value.accept(this)
                 print(";\n")
                 indent()
@@ -937,7 +920,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         print("public " + sourceName(structType.name) + "(")
 
         for (i in structType.parameters.indices) {
-            val param: Pair<String?, IxType?> = structType.parameters[i]
+            val param: Pair<String?, LanguageType?> = structType.parameters[i]
             if (i > 0) {
                 print(", ")
             }
@@ -989,7 +972,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         indentLevel++
         print("return \"" + structType.name + "{\" + ")
         for (i in structType.parameters.indices) {
-            val param: kotlin.Pair<String, IxType?> = structType.parameters[i]
+            val param: kotlin.Pair<String, LanguageType?> = structType.parameters[i]
             val fieldName = param.first
             if (i > 0) {
                 print(" + \", \" + ")
@@ -1047,20 +1030,21 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
-    private fun getJavaTypeName(type: IxType?): String? {
+    private fun getJavaTypeName(type: LanguageType?): String? {
         return when (type) {
             null -> "Object"
 
-            is BuiltInType -> {
+            is PrimitiveType -> {
                 when (type) {
-                    BuiltInType.CHAR -> "char"
-                    BuiltInType.INT -> "int"
-                    BuiltInType.FLOAT -> "float"
-                    BuiltInType.DOUBLE -> "double"
-                    BuiltInType.BOOLEAN -> "boolean"
-                    BuiltInType.STRING -> "String"
-                    BuiltInType.VOID -> "void"
-                    BuiltInType.ANY -> "Object"
+                    PrimitiveType.CHAR -> "char"
+                    PrimitiveType.INT -> "int"
+                    PrimitiveType.FLOAT -> "float"
+                    PrimitiveType.DOUBLE -> "double"
+                    PrimitiveType.BOOLEAN -> "boolean"
+                    PrimitiveType.STRING -> "String"
+                    PrimitiveType.UNIT -> "com.kingmang.ixion.runtime.UnitValue"
+                    PrimitiveType.NEVER -> "Object"
+                    PrimitiveType.ANY -> "Object"
                 }
             }
 
@@ -1068,9 +1052,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
                 "com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper"
             }
 
-            UnitType -> "com.kingmang.ixion.runtime.UnitValue"
-            NeverType -> "Object"
-            is GenericType -> "Object"
+            is TypeParameter -> "Object"
             is AdtType -> "com.kingmang.ixion.runtime.AdtValue"
             is TupleType -> "com.kingmang.ixion.runtime.TupleValue"
             is AliasType -> getJavaTypeName(type.body)
@@ -1083,17 +1065,17 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
-    private fun getDefaultValue(type: IxType?): String {
+    private fun getDefaultValue(type: LanguageType?): String {
         return when (type) {
-            is BuiltInType -> {
+            is PrimitiveType -> {
                 when (type) {
-                    BuiltInType.CHAR -> "\\u0000"
-                    BuiltInType.INT -> "0"
-                    BuiltInType.FLOAT -> "0.0f"
-                    BuiltInType.DOUBLE -> "0.0"
-                    BuiltInType.BOOLEAN -> "false"
-                    BuiltInType.STRING, BuiltInType.ANY -> "null"
-                    BuiltInType.VOID -> ""
+                    PrimitiveType.CHAR -> "\\u0000"
+                    PrimitiveType.INT -> "0"
+                    PrimitiveType.FLOAT -> "0.0f"
+                    PrimitiveType.DOUBLE -> "0.0"
+                    PrimitiveType.BOOLEAN -> "false"
+                    PrimitiveType.STRING, PrimitiveType.ANY -> "null"
+                    PrimitiveType.UNIT, PrimitiveType.NEVER -> "null"
                 }
             }
 

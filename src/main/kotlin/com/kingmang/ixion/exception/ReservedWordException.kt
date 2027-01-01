@@ -2,6 +2,6 @@ package com.kingmang.ixion.exception
 
 class ReservedWordException : IxException(
     19,
-    "Identifier `{0}` is a reserved word.",
+    "The keyword `{0}` cannot be used as a name.",
     null
 )

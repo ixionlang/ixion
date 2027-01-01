@@ -10,15 +10,7 @@ import com.kingmang.ixion.parser.Precedence
 class CallParser : InfixParselet {
     override fun parse(parser: Parser, left: Expression, token: Token): Expression {
         val pos = parser.pos
-        val args = ArrayList<Expression>()
-
-        if (!parser.match(TokenType.RPAREN)) {
-            do {
-                args.add(parser.expression())
-            } while (parser.match(TokenType.COMMA) && !parser.check(TokenType.RPAREN))
-            parser.optional(TokenType.COMMA)
-            parser.consume(TokenType.RPAREN, "Expected closing ')' after function call.")
-        }
+        val args = parser.expressionsUntil(TokenType.RPAREN, "Expected ')' after the arguments.")
         return CallExpression(pos, left, args)
     }
 

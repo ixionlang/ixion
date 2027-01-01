@@ -3,7 +3,7 @@ package com.kingmang.ixion.optimizer
 import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
-import com.kingmang.ixion.runtime.BuiltInType
+import com.kingmang.ixion.types.PrimitiveType
 
 /**
  * Bounded algebraic normal form (Zhegalkin polynomial) simplification.
@@ -12,7 +12,7 @@ import com.kingmang.ixion.runtime.BuiltInType
  */
 class BooleanAlgebraVisitor : AstRewriteVisitor() {
     override fun transformExpression(expression: Expression): Expression {
-        if (expression.realType != BuiltInType.BOOLEAN ||
+        if (expression.realType != PrimitiveType.BOOLEAN ||
             expression !is BinaryExpression && expression !is PrefixExpression) {
                 return expression
             }
@@ -40,14 +40,14 @@ class BooleanAlgebraVisitor : AstRewriteVisitor() {
             }
             return PrefixExpression(position, token(TokenType.NOT), emit(complement))
                 .also {
-                    it.realType = BuiltInType.BOOLEAN
+                    it.realType = PrimitiveType.BOOLEAN
                 }
         }
 
         // Each set bit represents a variable in a monomial. Mask 0 is true, and an empty set is false.
         private fun read(expression: Expression): Set<Int>? {
             nodes++
-            if (nodes > MAX_NODES || expression.realType != BuiltInType.BOOLEAN) {
+            if (nodes > MAX_NODES || expression.realType != PrimitiveType.BOOLEAN) {
                 return null
             }
             return when (expression) {
@@ -163,12 +163,12 @@ class BooleanAlgebraVisitor : AstRewriteVisitor() {
 
         private fun literal(type: TokenType): Expression =
             LiteralExpression(position, token(type)).also {
-                it.realType = BuiltInType.BOOLEAN
+                it.realType = PrimitiveType.BOOLEAN
             }
 
         private fun binary(left: Expression, op: TokenType, right: Expression): Expression =
             BinaryExpression(position, left, token(op), right).also {
-                it.realType = BuiltInType.BOOLEAN
+                it.realType = PrimitiveType.BOOLEAN
             }
     }
 

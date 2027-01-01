@@ -3,35 +3,41 @@ package com.kingmang.ixion.matching
 import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.runtime.*
 import com.kingmang.ixion.typechecker.*
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.TupleType
+import com.kingmang.ixion.types.Type
+import com.kingmang.ixion.types.TypeParameter
+import com.kingmang.ixion.types.UnionType
 
 class PatternChecker(
-    private val resolve: (TypeStatement) -> IxType,
-    private val lookup: (String) -> IxType?,
+    private val resolve: (TypeStatement) -> Type,
+    private val lookup: (String) -> Type?,
     private val fail: (Pattern, String) -> Nothing
 ) {
-    private val tags = arrayListOf<IxType>()
+    private val tags = arrayListOf<Type>()
     private val bindings = arrayListOf<PatternBinding>()
     private val names = hashSetOf<String>()
-    fun check(pattern: Pattern, expected: IxType): PatternPlan {
+    fun check(pattern: Pattern, expected: Type): PatternPlan {
         val (test, cover) = compile(pattern, expected, "")
         return PatternPlan(test, tags.toList(), bindings.toList(), cover)
     }
 
-    private fun bind(pattern: Pattern, name: String, type: IxType, path: String) {
+    private fun bind(pattern: Pattern, name: String, type: Type, path: String) {
         if (!names.add(name)) {
             fail(pattern, "pattern.duplicate_binding: $name")
         }
         bindings.add(PatternBinding(name, type, path))
     }
 
-    private fun tag(type: IxType): Int {
+    private fun tag(type: Type): Int {
         tags.add(type)
         return tags.lastIndex
     }
 
     private fun path(base: String, part: String) = if (base.isEmpty()) part else "$base.$part"
     private fun named(node: TypeStatement): String = node.identifier?.source ?: "<structural type>"
-    private fun owner(pattern: Pattern, node: TypeStatement, expected: IxType): IxType {
+    private fun owner(pattern: Pattern, node: TypeStatement, expected: Type): Type {
         if (node.form != TypeForm.NAME) {
             fail(pattern, "pattern.expected_nominal_type")
         }
@@ -51,11 +57,11 @@ class PatternChecker(
         }
     }
 
-    private fun generic(type: IxType): Boolean = when (type) {
-        is GenericType -> true
+    private fun generic(type: Type): Boolean = when (type) {
+        is TypeParameter -> true
         is AdtType -> type.arguments.any(::generic)
         is AppliedStructType -> type.arguments.any(::generic)
-        is ListType -> generic(type.contentType)
+        is ListType -> generic(type.element)
         is TupleType -> type.elements.any(::generic)
         is LambdaType -> type.parameters.any {
             generic(it.second)
@@ -63,8 +69,8 @@ class PatternChecker(
         else -> false
     }
 
-    private fun overlap(a: IxType, b: IxType): Boolean = when {
-        a is GenericType || b is GenericType -> true
+    private fun overlap(a: Type, b: Type): Boolean = when {
+        a is TypeParameter || b is TypeParameter -> true
         a is AdtType && b is AdtType -> a.declaration.id == b.declaration.id && (generic(a) || generic(b))
         a is StructType && b is StructType -> a.declarationId == b.declarationId && (generic(a) || generic(b))
         a is ListType && b is ListType -> generic(a) || generic(b)
@@ -73,9 +79,9 @@ class PatternChecker(
         else -> false
     }
 
-    private fun compile(pattern: Pattern, expected: IxType, at: String): Pair<PatternTest, CoverPattern> {
+    private fun compile(pattern: Pattern, expected: Type, at: String): Pair<PatternTest, CoverPattern> {
         if (expected is UnionType && pattern !is WildcardPattern && pattern !is BindingPattern) {
-            val alternatives = expected.types.toList()
+            val alternatives = expected.alternatives.toList()
             if (alternatives.indices.any { i ->
                 alternatives.drop(i + 1).any {
                     overlap(alternatives[i], it)
@@ -85,21 +91,17 @@ class PatternChecker(
             }
         }
         if (expected is UnionType && pattern !is WildcardPattern && pattern !is BindingPattern && pattern !is TypePattern) {
-            val candidates = expected.types.filter { type ->
+            val candidates = expected.alternatives.filter { type ->
                 when (pattern) {
                     is ConstructorPattern -> type is AdtType && (lookup(named(pattern.owner)) as? AdtType)?.declaration?.id == type.declaration.id &&
-                            (pattern.owner.arguments.isEmpty() || SemanticTypes.of(resolve(pattern.owner)) == SemanticTypes.of(
-                                type
-                            ))
+                            (pattern.owner.arguments.isEmpty() || resolve(pattern.owner).identity == type.identity)
 
                     is StructPattern -> type is StructType && (lookup(named(pattern.type)) as? StructType)?.declarationId == type.declarationId &&
-                            (pattern.type.arguments.isEmpty() || SemanticTypes.of(resolve(pattern.type)) == SemanticTypes.of(
-                                type
-                            ))
+                            (pattern.type.arguments.isEmpty() || resolve(pattern.type).identity == type.identity)
 
                     is TuplePattern -> type is TupleType && type.elements.size == pattern.elements.size
                     is ListPattern -> type is ListType
-                    is LiteralPattern -> SemanticTypes.of(type) == SemanticTypes.of(literalType(pattern))
+                    is LiteralPattern -> type.identity == literalType(pattern).identity
                     else -> false
                 }
             }
@@ -116,23 +118,21 @@ class PatternChecker(
 
             is TypePattern -> {
                 val target = resolve(pattern.type)
-                if (expected !== BuiltInType.ANY && (if (expected is UnionType) expected.types.none {
-                    SemanticTypes.of(
-                        it
-                    ) == SemanticTypes.of(target)
-                } else SemanticTypes.of(expected) != SemanticTypes.of(target))) {
+                if (expected !== PrimitiveType.ANY && (if (expected is UnionType) expected.alternatives.none {
+                    it.identity == target.identity
+                } else expected.identity != target.identity)) {
                         fail(
                         pattern,
                         "pattern.impossible_type: ${target.name}"
                 )
                     }
                 bind(pattern, pattern.binding.source, target, at)
-                (if (expected !is UnionType && expected !== BuiltInType.ANY || target === BuiltInType.ANY) PatternTest.AnyValue else PatternTest.TypeTag(
+                (if (expected !is UnionType && expected !== PrimitiveType.ANY || target === PrimitiveType.ANY) PatternTest.AnyValue else PatternTest.TypeTag(
                     tag(target)
                 )) to if (expected is UnionType) CoverPattern(
                     unionConstructor(target),
                     listOf(CoverPattern())
-                ) else if (expected === BuiltInType.ANY && target !== BuiltInType.ANY) CoverPattern(
+                ) else if (expected === PrimitiveType.ANY && target !== PrimitiveType.ANY) CoverPattern(
                     unionConstructor(
                         target
                     ), listOf(CoverPattern())
@@ -141,7 +141,7 @@ class PatternChecker(
 
             is LiteralPattern -> {
                 val type = literalType(pattern)
-                if (expected !== BuiltInType.ANY && SemanticTypes.of(type) != SemanticTypes.of(expected)) {
+                if (expected !== PrimitiveType.ANY && type.identity != expected.identity) {
                     fail(
                         pattern,
                         "pattern.literal_type_mismatch"
@@ -150,8 +150,8 @@ class PatternChecker(
                 val kind = TypeTags.constant(type)
                 val source = (pattern.value as? LiteralExpression)?.literal?.source ?: "()"
                 val text = when (type) {
-                    BuiltInType.INT -> source.toInt().toString()
-                    BuiltInType.FLOAT -> source.toFloat()
+                    PrimitiveType.INT -> source.toInt().toString()
+                    PrimitiveType.FLOAT -> source.toFloat()
                         .let {
                             if (it == 0.0f) {
                                 "0.0"
@@ -159,7 +159,7 @@ class PatternChecker(
                                 it.toString()
                             }
                         }
-                    BuiltInType.DOUBLE -> source.toDouble()
+                    PrimitiveType.DOUBLE -> source.toDouble()
                         .let {
                             if (it == 0.0) {
                                 "0.0"
@@ -175,7 +175,7 @@ class PatternChecker(
 
             is ConstructorPattern -> {
                 val type = owner(pattern, pattern.owner, expected) as? AdtType ?: fail(pattern, "pattern.expected_adt")
-                if (expected !== BuiltInType.ANY && SemanticTypes.of(type) != SemanticTypes.of(expected)) {
+                if (expected !== PrimitiveType.ANY && type.identity != expected.identity) {
                     fail(
                         pattern,
                         "pattern.wrong_adt: ${type.name}"
@@ -206,7 +206,7 @@ class PatternChecker(
             is StructPattern -> {
                 val type =
                     owner(pattern, pattern.type, expected) as? StructType ?: fail(pattern, "pattern.expected_struct")
-                if (expected !== BuiltInType.ANY && SemanticTypes.of(type) != SemanticTypes.of(expected)) {
+                if (expected !== PrimitiveType.ANY && type.identity != expected.identity) {
                     fail(
                         pattern,
                         "pattern.wrong_struct"
@@ -272,7 +272,7 @@ class PatternChecker(
                 val children = pattern.elements.mapIndexed { index, child ->
                     compile(
                         child,
-                        type.contentType,
+                        type.element,
                         path(at, "i$index")
                     )
                 }
@@ -291,17 +291,17 @@ class PatternChecker(
         }
     }
 
-    private fun literalType(pattern: LiteralPattern): IxType {
+    private fun literalType(pattern: LiteralPattern): Type {
         val value = pattern.value
         if (value is UnitExpression) {
-            return UnitType
+            return PrimitiveType.UNIT
         }
         val literal = value as LiteralExpression
-        return TypeUtils.getFromToken(literal.literal.type)
+        return Literals.typeOf(literal.literal.type)
     }
 
     companion object {
-        fun unionConstructor(type: IxType) =
+        fun unionConstructor(type: Type) =
             CoverConstructor("type:${TypeTags.constant(type)}", TypeTags.constant(type), listOf(type))
 
         fun adtConstructor(type: AdtType, variant: AdtVariant) = CoverConstructor(
@@ -311,8 +311,8 @@ class PatternChecker(
                 it.second
             })
 
-        fun productConstructor(type: IxType) = CoverConstructor(
-            "product:${TypeTags.constant(type)}", type.name ?: "product", when (type) {
+        fun productConstructor(type: Type) = CoverConstructor(
+            "product:${TypeTags.constant(type)}", type.name, when (type) {
                 is TupleType -> type.elements
                 is StructType -> type.parameters.map {
                     it.second
@@ -322,19 +322,19 @@ class PatternChecker(
         )
 
         fun nilConstructor() = CoverConstructor("nil", "[]", emptyList())
-        fun consConstructor(type: ListType) = CoverConstructor("cons", "[_, .._]", listOf(type.contentType, type))
+        fun consConstructor(type: ListType) = CoverConstructor("cons", "[_, .._]", listOf(type.element, type))
         private fun inhabitable(
-            type: IxType,
-            active: Set<com.kingmang.ixion.types.Type> = emptySet(),
+            type: Type,
+            active: Set<Type> = emptySet(),
             depth: Int = 0
         ): Boolean {
-            if (type === NeverType) {
+            if (type === PrimitiveType.NEVER) {
                 return false
             }
             if (depth > 64) {
                 return true
             } // Unknown is conservative: never omit a possibly inhabited constructor.
-            val key = SemanticTypes.of(type)
+            val key = type.identity
             if (key in active) {
                 return false
             }
@@ -352,15 +352,15 @@ class PatternChecker(
                 is TupleType -> type.elements.all {
                     inhabitable(it, next, depth + 1)
                 }
-                is UnionType -> type.types.any {
+                is UnionType -> type.alternatives.any {
                     inhabitable(it, next, depth + 1)
                 }
                 else -> true // Lists have [], functions can diverge, and type parameters are unconstrained.
             }
         }
 
-        fun universe(type: IxType): List<CoverConstructor>? = when (type) {
-            is UnionType -> type.types.filter {
+        fun universe(type: Type): List<CoverConstructor>? = when (type) {
+            is UnionType -> type.alternatives.filter {
                 inhabitable(it)
             }.map(::unionConstructor)
             is AdtType -> type.declaration.variants.filter { variant ->
@@ -373,13 +373,13 @@ class PatternChecker(
 
             is TupleType, is StructType -> if (inhabitable(type)) listOf(productConstructor(type)) else emptyList()
             is ListType -> listOf(nilConstructor(), consConstructor(type))
-            BuiltInType.BOOLEAN -> listOf(
+            PrimitiveType.BOOLEAN -> listOf(
                 CoverConstructor("literal:bool:true", "true", emptyList()),
                 CoverConstructor("literal:bool:false", "false", emptyList())
             )
 
-            UnitType, BuiltInType.VOID -> listOf(CoverConstructor("literal:unit:()", "()", emptyList()))
-            NeverType -> emptyList()
+            PrimitiveType.UNIT -> listOf(CoverConstructor("literal:unit:()", "()", emptyList()))
+            PrimitiveType.NEVER -> emptyList()
             else -> null
         }
     }

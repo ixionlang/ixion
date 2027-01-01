@@ -3,9 +3,12 @@ import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.MatchRuntime
 import com.kingmang.ixion.runtime.ixfunction.IxFunction1
 import com.kingmang.ixion.runtime.ixfunction.IxFunction2
+import com.kingmang.ixion.types.ExternalType
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import java.lang.reflect.Modifier
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import java.lang.reflect.Modifier
 
 class ImmutableListRuntimeTest {
     @Test fun construction_copies_input_and_iterator_cannot_remove() {
@@ -78,8 +81,8 @@ class ImmutableListRuntimeTest {
     }
 
     @Test fun language_lists_are_not_compatible_with_mutable_native_lists() {
-        val languageList = com.kingmang.ixion.runtime.ListType(com.kingmang.ixion.runtime.BuiltInType.INT)
+        val languageList = ListType(PrimitiveType.INT)
         assertFalse(com.kingmang.ixion.typechecker.TypeResolver.typesMatch(
-            com.kingmang.ixion.runtime.ExternalType(java.util.List::class.java), languageList))
+            ExternalType(java.util.List::class.java.name), languageList))
     }
 }

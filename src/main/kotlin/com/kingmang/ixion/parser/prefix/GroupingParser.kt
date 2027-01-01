@@ -15,14 +15,8 @@ class GroupingParser : PrefixParselet {
             parser.consume(TokenType.RPAREN, "Expected ')'.")
             return GroupingExpression(pos, first)
         }
-        val elements = arrayListOf(first)
-        while (!parser.check(TokenType.RPAREN)) {
-            elements.add(parser.expression())
-            if (!parser.match(TokenType.COMMA)) {
-                break
-            }
-        }
-        parser.consume(TokenType.RPAREN, "Expected ')' after tuple.")
+        val elements = parser.expressionsUntil(TokenType.RPAREN, "Expected ')' after tuple.")
+        elements.add(0, first)
         return TupleExpression(pos, elements)
     }
 }

@@ -19,8 +19,7 @@ import java.util.*
 class Parser(private val lexer: Lexer) {
     val prefixParselets: MutableMap<TokenType?, PrefixParselet?> = HashMap()
     val infixParselets: MutableMap<TokenType?, InfixParselet> = HashMap()
-    private val mRead: MutableList<Token> = ArrayList<Token>()
-    private var speculativeTokens: MutableList<Token>? = null
+    private val tokens = TokenStream(lexer)
 
     /**
      * Constructor for Parser
@@ -39,14 +38,14 @@ class Parser(private val lexer: Lexer) {
         putInfix(TokenType.LBRACK, IndexAccessParser())
 
         // Register prefix parsers for literals and identifiers
-        putPrefix(TokenType.INT, LiteralParser(false))
-        putPrefix(TokenType.FLOAT, LiteralParser(false))
-        putPrefix(TokenType.CHAR, LiteralParser(false))
-        putPrefix(TokenType.DOUBLE, LiteralParser(false))
-        putPrefix(TokenType.TRUE, LiteralParser(false))
-        putPrefix(TokenType.FALSE, LiteralParser(false))
-        putPrefix(TokenType.STRING, LiteralParser(false))
-        putPrefix(TokenType.LBRACK, LiteralParser(true))
+        putPrefix(TokenType.INT, LiteralParser)
+        putPrefix(TokenType.FLOAT, LiteralParser)
+        putPrefix(TokenType.CHAR, LiteralParser)
+        putPrefix(TokenType.DOUBLE, LiteralParser)
+        putPrefix(TokenType.TRUE, LiteralParser)
+        putPrefix(TokenType.FALSE, LiteralParser)
+        putPrefix(TokenType.STRING, LiteralParser)
+        putPrefix(TokenType.LBRACK, LiteralParser)
         putPrefix(TokenType.IDENTIFIER, IdentifierParser())
         putPrefix(TokenType.LAMBDA, LambdaParser())
         putPrefix(TokenType.CASE, object : PrefixParselet {
@@ -118,29 +117,18 @@ class Parser(private val lexer: Lexer) {
         return stmts
     }
 
-    /**
-     * Parses an expression with given precedence using Pratt parsing
-     * @param precedence The minimum precedence to parse
-     * @return The parsed expression
-     */
-    /**
-     * Parses an expression with default precedence
-     * @return The parsed expression
-     */
+    /** Pratt parsing stops before an operator of equal or lower precedence. */
     @JvmOverloads
     fun expression(precedence: Int = 0): Expression {
-        var token = consume()
-        val prefix = prefixParselets[token.type] ?: error(token, "Could not parse.")
-
-        var left = prefix.parse(this, token)
-
-        while (precedence < this.precedence) {
-            token = consume()
-            val infix: InfixParselet = infixParselets[token.type]!!
-            left = infix.parse(this, left, token)
+        val start = consume()
+        val prefix = prefixParselets[start.type] ?: error(start, "Could not parse.")
+        var result = prefix.parse(this, start)
+        while (true) {
+            val operator = infixParselets[peek().type] ?: break
+            if (operator.precedence <= precedence) break
+            result = operator.parse(this, result, consume())
         }
-
-        return left
+        return result
     }
 
     /**
@@ -228,14 +216,12 @@ class Parser(private val lexer: Lexer) {
      */
     private fun parseBlock(): BlockStatement {
         val pos = this.pos
-        val statements: MutableList<Statement?> = ArrayList<Statement?>()
-        consume(TokenType.LBRACE, "Expect '{' before block.")
-
-        while (!check(TokenType.RBRACE) && notAtEnd()) {
+        consume(TokenType.LBRACE, "Expected '{' to start the block.")
+        val statements = mutableListOf<Statement?>()
+        while (!match(TokenType.RBRACE)) {
+            if (check(TokenType.EOF)) error(peek(), "Missing '}' at the end of the block.")
             statements.add(statement())
         }
-
-        consume(TokenType.RBRACE, "Expect '}' after block.")
         return BlockStatement(pos, statements, Context())
     }
 
@@ -288,7 +274,7 @@ class Parser(private val lexer: Lexer) {
         if (stmt is PublicAccess) {
             return ExportStatement(pos, stmt)
         }
-        exit("Can only export struct, type alias, variable, enum or function.", 65)
+        exit("Expected a type, binding or function declaration after pub.", 65)
     }
 
     /**
@@ -301,25 +287,15 @@ class Parser(private val lexer: Lexer) {
 
         val generics = parseTypeParameters().toMutableList()
 
-        consume(TokenType.LPAREN, "Expected opening parentheses after function name.")
-
-        val parameters: MutableList<ParameterStatement> = ArrayList()
-        if (!check(TokenType.RPAREN)) {
-            do {
-                parameters.add(parseParameter())
-            } while (match(TokenType.COMMA) && !check(TokenType.RPAREN))
+        consume(TokenType.LPAREN, "Expected '(' before parameters.")
+        val parameters = mutableListOf<ParameterStatement>()
+        while (!check(TokenType.RPAREN)) {
+            parameters.add(parseParameter())
+            if (!match(TokenType.COMMA)) break
         }
-
-        consume(TokenType.RPAREN, "Expected closing parentheses after function parameters.")
-
-        var returnType: TypeStatement? = null
-        if (match(TokenType.COLON)) {
-            returnType = parseUnion()
-        }
-
-        val block = parseBlock()
-
-        return DefStatement(pos, name, parameters, returnType, block, generics)
+        consume(TokenType.RPAREN, "Expected ')' after the parameter list.")
+        val result = if (match(TokenType.COLON)) parseUnion() else null
+        return DefStatement(pos, name, parameters, result, parseBlock(), generics)
     }
 
     /**
@@ -394,28 +370,17 @@ class Parser(private val lexer: Lexer) {
         return CaseExpression(pos, subject, branches)
     }
 
-    private fun parenthesizedTypePattern(): Pattern? {
-        val consumed = arrayListOf<Token>()
+    private fun parenthesizedTypePattern(): Pattern? = tokens.attempt {
         val start = peek()
-        var result: Pattern? = null
-        speculativeTokens = consumed
-        try {
-            val type = parseUnion()
-            if (check(TokenType.IDENTIFIER)) {
-                val binding = consume()
-                if (check(TokenType.ARROW) || check(TokenType.IF)) {
-                    result = TypePattern(Position(start.line, start.col), type, binding)
-                }
-            }
+        val type = try {
+            parseUnion()
         } catch (_: com.kingmang.ixion.runtime.IxionExitException) {
-            // The same tokens are retried as a tuple/grouping pattern.
-        } finally {
-            speculativeTokens = null
-            if (result == null) {
-                mRead.addAll(0, consumed)
-            }
+            return@attempt null
         }
-        return result
+        if (!check(TokenType.IDENTIFIER)) return@attempt null
+        val binding = consume()
+        if (!check(TokenType.ARROW) && !check(TokenType.IF)) return@attempt null
+        TypePattern(Position(start.line, start.col), type, binding)
     }
 
     private fun parsePattern(): Pattern {
@@ -529,7 +494,7 @@ class Parser(private val lexer: Lexer) {
                     }
                     else -> {
                         if (names.single().source in setOf("int", "float", "double", "string", "char", "bool", "any")) {
-                            error(start, "Expected name for reified value before `=>` in case statement.")
+                            error(start, "A type pattern needs a binding before `=>`.")
                         }
                         BindingPattern(names.single())
                     }
@@ -554,13 +519,12 @@ class Parser(private val lexer: Lexer) {
 
     private fun parseFor(): ForStatement {
         val pos = this.pos
-        val name = consume(TokenType.IDENTIFIER, "Need iterator variable name.")
+        val name = consume(TokenType.IDENTIFIER, "Expected a binding after for.")
         consume(TokenType.COLON, "Expected ':' operator.")
         val condition = expression()
         val block = parseBlock()
         return ForStatement(pos, name, condition, block)
     }
-
 
     /**
      * Parses an if statement with optional else branch
@@ -576,7 +540,7 @@ class Parser(private val lexer: Lexer) {
                 when {
                     match(TokenType.IF) -> parseIf()
                     check(TokenType.LBRACE) -> parseBlock()
-                    else -> error(peek(), "Invalid end to if-else statement.")
+                    else -> error(peek(), "Expected a block or if after else.")
                 }
         }
         return IfStatement(pos, condition, trueBlock, falseStatement)
@@ -670,6 +634,10 @@ class Parser(private val lexer: Lexer) {
 
     fun parseTypeArguments(): List<TypeStatement> {
         consume(TokenType.LBRACK, "Expected '[' before type arguments.")
+        return remainingTypeArguments()
+    }
+
+    fun remainingTypeArguments(): List<TypeStatement> {
         val types = arrayListOf<TypeStatement>()
         do {
             types.add(parseUnion())
@@ -711,16 +679,20 @@ class Parser(private val lexer: Lexer) {
         return VariableStatement(pos, mutable, name, expression, type)
     }
 
-
     /**
      * Consumes the current token
      * @return The consumed token
      */
-    fun consume(): Token {
-        lookAhead()
-        return mRead.removeFirst().also {
-            speculativeTokens?.add(it)
+    fun consume(): Token = tokens.take()
+
+    fun expressionsUntil(end: TokenType, message: String): MutableList<Expression> {
+        val entries = mutableListOf<Expression>()
+        while (!check(end)) {
+            entries.add(expression())
+            if (!match(TokenType.COMMA)) break
         }
+        consume(end, message)
+        return entries
     }
 
     /**
@@ -730,10 +702,9 @@ class Parser(private val lexer: Lexer) {
      * @return The consumed token
      */
     fun consume(type: TokenType?, message: String?): Token {
-        if (check(type)) {
-            return consume()
-        }
-        error(peek(), message)
+        val current = peek()
+        if (current.type != type) error(current, message)
+        return consume()
     }
 
     /**
@@ -788,55 +759,17 @@ class Parser(private val lexer: Lexer) {
         return peek().type == type
     }
 
-
     /**
      * Reports a parsing error
      * @param token The token where error occurred
      * @param message The error message
      */
     fun error(token: Token, message: String?): Nothing {
-        if (token.type == TokenType.EOF) {
-            error(token.line, " at end", message)
-        } else {
-            error(token.line, " at '" + token.source + "'", message)
-        }
+        val where = if (token.type == TokenType.EOF) "end of input" else "`${token.source}`"
+        exit("[line ${token.line}] Parser error at $where: $message", 1)
     }
 
-    val precedence: Int
-        /**
-         * Gets the precedence of the next operator
-         * @return The precedence value
-         */
-        get() {
-            val parser = infixParselets[lookAhead().type]
-            if (parser != null) {
-                return parser.precedence
-            }
-            return 0
-        }
-
-    /**
-     * Looks ahead at a token at the specified distance without consuming it
-     * @param distance The lookahead distance (0 = current token, 1 = next token, etc.)
-     * @return The token at the specified distance
-     */
-    fun lookAhead(distance: Int): Token {
-        while (mRead.size <= distance) {
-            mRead.add(lexer.tokenize() ?: break)
-        }
-        return mRead[distance]
-    }
-
-    /**
-     * Looks ahead at the next token without consuming it
-     * @return The next token
-     */
-    fun lookAhead(): Token {
-        while (mRead.isEmpty()) {
-            mRead.add(lexer.tokenize() ?: break)
-        }
-        return mRead.first()
-    }
+    fun lookAhead(distance: Int = 0): Token = tokens.peek(distance)
 
     /**
      * Checks if there are more tokens to parse
@@ -888,23 +821,8 @@ class Parser(private val lexer: Lexer) {
      * @return True if token was matched and consumed
      */
     fun match(expected: TokenType?): Boolean {
-        val token = lookAhead()
-        if (token.type != expected) {
-            return false
-        }
+        if (!check(expected)) return false
         consume()
         return true
-    }
-
-    companion object {
-        /**
-         * Reports a parsing error and exits
-         * @param line The line number where error occurred
-         * @param where Location description
-         * @param message Error message
-         */
-        private fun error(line: Int, where: String?, message: String?): Nothing {
-            exit("[line $line] Parser error$where: $message", 1)
-        }
     }
 }

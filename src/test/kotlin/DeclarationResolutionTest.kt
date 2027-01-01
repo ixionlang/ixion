@@ -3,13 +3,17 @@ import com.kingmang.ixion.api.IxApi
 import com.kingmang.ixion.api.IxFile
 import com.kingmang.ixion.exception.IxException.CompilerError
 import com.kingmang.ixion.runtime.*
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.TypeParameter
+import com.kingmang.ixion.types.UnionType
 import java.net.URLClassLoader
 import java.nio.file.Files
 import java.nio.file.Path
 import javax.tools.ToolProvider
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class DeclarationResolutionTest {
     @TempDir
@@ -79,10 +83,10 @@ class DeclarationResolutionTest {
             type Item = int
             def consume(values: Values): Values { return values }
         """)
-        assertEquals(ListType(BuiltInType.INT), file.rootContext.getType("Values"))
-        assertEquals(setOf(BuiltInType.INT, BuiltInType.FLOAT, BuiltInType.STRING),
-            (file.rootContext.getType("Input") as UnionType).types)
-        assertEquals(ListType(BuiltInType.INT), file.rootContext.getVariableTyped<DefType>("consume")!!.returnType)
+        assertEquals(ListType(PrimitiveType.INT), file.rootContext.getType("Values"))
+        assertEquals(setOf(PrimitiveType.INT, PrimitiveType.FLOAT, PrimitiveType.STRING),
+            (file.rootContext.getType("Input") as UnionType).alternatives)
+        assertEquals(ListType(PrimitiveType.INT), file.rootContext.getVariableTyped<DefType>("consume")!!.returnType)
     }
 
     @Test
@@ -143,7 +147,7 @@ class DeclarationResolutionTest {
         assertEquals(com.kingmang.ixion.types.DeclarationKind.FUNCTION, first.declarationId.kind)
         assertEquals(first.parameters.single().second, first.returnType)
         assertNotEquals(first.returnType, second.returnType)
-        assertTrue(((file.rootContext.getType("Container") as StructType).parameters.single().second as ListType).contentType is GenericType)
+        assertTrue(((file.rootContext.getType("Container") as StructType).parameters.single().second as ListType).element is TypeParameter)
     }
 
     @Test

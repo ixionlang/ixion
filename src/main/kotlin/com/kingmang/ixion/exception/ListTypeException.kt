@@ -2,6 +2,6 @@ package com.kingmang.ixion.exception
 
 class ListTypeException : IxException(
     10,
-    "Expression of type `{0}` cannot be added to list of inferred type `{1}`",
-    "Lists may only contain elements of the same type."
+    "List element has type `{0}`, expected `{1}`.",
+    "Use a common element type for the list."
 )

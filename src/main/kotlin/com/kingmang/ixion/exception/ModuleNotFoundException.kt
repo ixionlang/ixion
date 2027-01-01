@@ -2,6 +2,6 @@ package com.kingmang.ixion.exception
 
 class ModuleNotFoundException : IxException(
     13,
-    "Module `{0}` is not found.",
-    "Is the module misspelled?"
+    "Cannot resolve module `{0}`.",
+    "Check the path in the use declaration."
 )

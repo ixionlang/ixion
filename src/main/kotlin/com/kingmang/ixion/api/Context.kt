@@ -3,86 +3,74 @@ package com.kingmang.ixion.api
 import com.kingmang.ixion.api.IxionConstant.Mutability
 import com.kingmang.ixion.exception.RedeclarationException
 import com.kingmang.ixion.parser.Node
-import com.kingmang.ixion.runtime.IxType
-import org.apache.commons.collections4.map.LinkedMap
+import com.kingmang.ixion.runtime.DefType
+import com.kingmang.ixion.types.Type
 import java.io.File
 
 class Context {
-    private val variables = LinkedMap<String?, IxType?>()
-    private val functions = LinkedMap<String, MutableList<com.kingmang.ixion.runtime.DefType>>()
-    private val types = LinkedMap<String, IxType>()
-    private val mutability: MutableMap<String?, Mutability?> = HashMap()
+    private data class Binding(var type: Type?, var mutability: Mutability)
 
+    private val variables = linkedMapOf<String, Binding>()
+    private val functions = linkedMapOf<String, MutableList<DefType>>()
+    private val types = linkedMapOf<String, Type>()
     var parent: Context? = null
 
-    fun addVariable(name: String, type: IxType?) {
-        variables[name] = type
-        mutability[name] = Mutability.IMMUTABLE
+    fun addVariable(name: String, type: Type?) {
+        variables[name] = Binding(type, Mutability.IMMUTABLE)
     }
 
-    fun addFunction(name: String, type: com.kingmang.ixion.runtime.DefType) {
+    fun addFunction(name: String, type: DefType) {
         functions.getOrPut(name) {
             arrayListOf()
         }.add(type)
     }
 
-    fun getFunctions(name: String): List<com.kingmang.ixion.runtime.DefType> =
+    fun getFunctions(name: String): List<DefType> =
         functions[name] ?: parent?.getFunctions(name).orEmpty()
 
-    fun getFunction(name: String): com.kingmang.ixion.runtime.DefType? =
+    fun getFunction(name: String): DefType? =
         getFunctions(name).singleOrNull()
 
     fun hasLocalFunctions(name: String): Boolean = functions.containsKey(name)
 
-    fun localFunctions(): Map<String, List<com.kingmang.ixion.runtime.DefType>> = functions
+    fun localFunctions(): Map<String, List<DefType>> = functions
 
-    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: File, node: Node) =
+    fun addVariableOrError(ixApi: IxApi, name: String, type: Type?, file: File, node: Node) =
         addVariableOrError(name, type) { RedeclarationException().send(ixApi, file, node, name) }
 
-    fun addVariableOrError(ixApi: IxApi, name: String, type: IxType?, file: SourceFile, node: Node) =
+    fun addVariableOrError(ixApi: IxApi, name: String, type: Type?, file: SourceFile, node: Node) =
         addVariableOrError(name, type) { RedeclarationException().send(ixApi, file, node, name) }
 
-    private inline fun addVariableOrError(name: String, type: IxType?, onConflict: () -> Unit) {
+    private inline fun addVariableOrError(name: String, type: Type?, onConflict: () -> Unit) {
         if (getVariable(name) != null || getFunctions(name).isNotEmpty()) onConflict()
         else addVariable(name, type)
     }
 
-    fun addType(name: String, type: IxType) {
+    fun addType(name: String, type: Type) {
         types[name] = type
     }
 
-    fun getType(name: String): IxType? = types[name] ?: parent?.getType(name)
+    fun getType(name: String): Type? = types[name] ?: parent?.getType(name)
 
     fun hasLocalVariable(name: String): Boolean = variables.containsKey(name)
 
-    fun getVariable(name: String): IxType? {
-        return when {
-            variables.containsKey(name) -> variables[name]
-            functions[name]?.size == 1 -> functions[name]?.single()
-            else -> parent?.getVariable(name)
-        }
+    fun getVariable(name: String): Type? = when {
+        name in variables -> variables.getValue(name).type
+        name in functions -> functions.getValue(name).singleOrNull()
+        else -> parent?.getVariable(name)
     }
 
-    fun getVariableMutability(name: String): Mutability? {
-        return when {
-            mutability[name] != null -> mutability[name]
-            else -> parent?.getVariableMutability(name)
-        }
-    }
+    fun getVariableMutability(name: String): Mutability? =
+        variables[name]?.mutability ?: parent?.getVariableMutability(name)
 
     inline fun <reified T> getVariableTyped(name: String): T? = getVariable(name) as? T
 
-    fun setVariableMutability(name: String, m: Mutability?) {
-        if (mutability[name] != null) {
-            mutability[name] = m
-        }
+    fun setVariableMutability(name: String, mutability: Mutability) {
+        variables[name]?.mutability = mutability
     }
 
-    fun setVariableType(name: String, type: IxType?) {
-        if (variables.containsKey(name)) {
-            variables[name] = type
-        } else {
-            parent?.setVariableType(name, type)
-        }
+    fun setVariableType(name: String, type: Type?) {
+        val binding = variables[name]
+        if (binding != null) binding.type = type else parent?.setVariableType(name, type)
     }
 }

@@ -1,22 +1,16 @@
 package com.kingmang.ixion.lexer
 
 import com.kingmang.ixion.lexer.TokenType.Companion.find
-import org.apache.commons.text.StringEscapeUtils
 import java.io.File
-import java.io.Reader
 import java.io.IOException
 import java.io.PushbackReader
+import java.io.Reader
 import java.lang.String
-import kotlin.Boolean
-import kotlin.Char
-import kotlin.Int
-import kotlin.charArrayOf
-import kotlin.code
+import org.apache.commons.text.StringEscapeUtils
 
 class LexerImpl(input: Reader) : Lexer {
     constructor(file: File) : this(file.readText().reader())
 
-    private val sb = StringBuilder()
     private val reader: PushbackReader = PushbackReader(input, 5)
     private var line: Int = 1
     private var col: Int = 1
@@ -78,7 +72,6 @@ class LexerImpl(input: Reader) : Lexer {
         }
         return false
     }
-
 
     private fun skipSingleLineComment() {
         advance()
@@ -165,103 +158,49 @@ class LexerImpl(input: Reader) : Lexer {
         }
     }
 
-    private fun clearStringBuilder(): kotlin.String {
-        val result = sb.toString()
-        sb.setLength(0)
-        return result
-    }
-
     private fun consumeIdentifierToken(line: Int, col: Int): Token {
-        val identifier = consumeIdentifier()
-        var tokenType: TokenType? = TokenType.IDENTIFIER
-
-        val keywordType = find(identifier)
-        if (keywordType != null) {
-            tokenType = keywordType
+        val word = buildString {
+            do {
+                append(advance())
+            } while (isAlphaNumeric(peek()))
         }
-
-        return Token(tokenType!!, line, col, identifier)
+        return Token(find(word) ?: TokenType.IDENTIFIER, line, col, word)
     }
-
-    private fun consumeIdentifier(): kotlin.String {
-        while (isAlphaNumeric(peek())) {
-            sb.append(advance())
-        }
-        return clearStringBuilder()
-    }
-
 
     private fun consumeNumberToken(line: Int, col: Int): Token {
-        var type = TokenType.INT
+        val sb = StringBuilder()
+        fun digits() {
+            while (isDigit(peek())) sb.append(advance())
+        }
 
-        consumeIntegerPart()
-
+        digits()
+        var kind = TokenType.INT
         if (peek() == '.') {
-            type = TokenType.FLOAT
-            consumeDecimalPart()
-        }
-
-        consumeFloatSuffix()
-        consumeExponentPart()
-        if (peek() == 'd') {
-            type = TokenType.DOUBLE
-        }
-        consumeDoubleSuffix()
-
-        val value = clearStringBuilder()
-        return Token(type, line, col, value)
-    }
-
-
-    private fun consumeIntegerPart() {
-        while (isDigit(peek())) {
+            kind = TokenType.FLOAT
             sb.append(advance())
+            digits()
         }
-    }
-
-
-    private fun consumeDecimalPart() {
-        sb.append(advance()) // consume '.'
-
-        while (isDigit(peek())) {
+        if (peek() == 'e' || peek() == 'E') {
+            kind = TokenType.FLOAT
             sb.append(advance())
+            if (peek() == '-' || peek() == '+') sb.append(advance())
+            if (!isDigit(peek())) return Token(TokenType.ERROR, line, col, "Expected exponent digits")
+            digits()
         }
-    }
-
-
-    private fun consumeFloatSuffix() {
-        if (peek() == 'f') {
-            sb.append(advance())
-        }
-    }
-
-
-    private fun consumeExponentPart() {
-        var currentChar = peek()
-        if (currentChar == 'e' || currentChar == 'E') {
-            sb.append(advance())
-
-            currentChar = peek()
-            if (currentChar == '-' || currentChar == '+') {
-                sb.append(advance())
-            }
-
-            while (isDigit(peek())) {
-                sb.append(advance())
+        when (peek()) {
+            'd', 'f' -> {
+                val suffix = advance()
+                sb.append(suffix)
+                kind = if (suffix == 'd') TokenType.DOUBLE else TokenType.FLOAT
             }
         }
-    }
-
-
-    private fun consumeDoubleSuffix() {
-        if (peek() == 'd') {
-            sb.append(advance())
-        }
+        return Token(kind, line, col, sb.toString())
     }
 
     private fun consumeStringToken(line: Int, col: Int): Token {
         advance()
 
+        val sb = StringBuilder()
         var currentChar = peek()
         while (currentChar != '"' && currentChar != '\u0000') {
             sb.append(advance())
@@ -270,7 +209,7 @@ class LexerImpl(input: Reader) : Lexer {
 
         advance()
 
-        val stringLiteral = clearStringBuilder()
+        val stringLiteral = sb.toString()
         val escapedString: kotlin.String = StringEscapeUtils.unescapeJava(stringLiteral)
 
         return Token(TokenType.STRING, line, col, escapedString)
@@ -310,7 +249,6 @@ class LexerImpl(input: Reader) : Lexer {
     private fun isDigit(c: Char): Boolean {
         return c in '0'..'9'
     }
-
 
     private fun peek(): Char {
         try {

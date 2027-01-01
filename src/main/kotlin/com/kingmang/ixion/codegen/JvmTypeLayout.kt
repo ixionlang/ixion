@@ -8,7 +8,7 @@ object JvmTypeLayout {
     data class Layout(val descriptor: String, val loadOpcode: Int, val returnOpcode: Int)
 
     fun value(type: Type): Layout = when (type) {
-        PrimitiveType.BOOL -> Layout("Z", Opcodes.ILOAD, Opcodes.IRETURN)
+        PrimitiveType.BOOLEAN -> Layout("Z", Opcodes.ILOAD, Opcodes.IRETURN)
         PrimitiveType.CHAR -> Layout("C", Opcodes.ILOAD, Opcodes.IRETURN)
         PrimitiveType.INT -> Layout("I", Opcodes.ILOAD, Opcodes.IRETURN)
         PrimitiveType.FLOAT -> Layout("F", Opcodes.FLOAD, Opcodes.FRETURN)
@@ -17,13 +17,25 @@ object JvmTypeLayout {
         PrimitiveType.ANY, is UnionType -> reference("java/lang/Object")
         PrimitiveType.UNIT -> reference("com/kingmang/ixion/runtime/UnitValue")
         PrimitiveType.NEVER -> error("never has no JVM value representation")
-        is AppliedType -> if (type.declaration.kind == DeclarationKind.ADT) reference("com/kingmang/ixion/runtime/AdtValue")
-            else reference(type.declaration.module.replace('\\', '/') + "$" + type.declaration.name)
+        is AppliedType -> {
+            val id = type.declaration
+            if (id.kind == DeclarationKind.ADT) {
+                reference("com/kingmang/ixion/runtime/AdtValue")
+            } else {
+                reference(id.module.replace('\\', '/') + "$" + id.name)
+            }
+        }
         is ListType -> reference("com/kingmang/ixion/runtime/CollectionUtil\$IxListWrapper")
         is FunctionType -> {
-            reference("com/kingmang/ixion/runtime/ixfunction/IxFunction" + if (type.parameters.size > 4) "N" else type.parameters.size)
+            val arity = type.parameters.size
+            val suffix = if (arity > 4) "N" else arity.toString()
+            reference("com/kingmang/ixion/runtime/ixfunction/IxFunction$suffix")
         }
-        is ExternalType -> reference(type.qualifiedName.replace('.', '/'))
+        is DeclaredType -> value(type.identity)
+        is ExternalType -> {
+            val name = type.qualifiedName.replace('.', '/')
+            if (name.startsWith("[")) Layout(name, Opcodes.ALOAD, Opcodes.ARETURN) else reference(name)
+        }
         is TypeParameter -> reference("java/lang/Object")
         is UnresolvedType -> error("Cannot generate a JVM layout for unresolved type ${type.name}")
         is TupleType -> reference("com/kingmang/ixion/runtime/TupleValue")
@@ -42,4 +54,18 @@ object JvmTypeLayout {
         } + result(result).descriptor
 
     private fun reference(internalName: String) = Layout("L$internalName;", Opcodes.ALOAD, Opcodes.ARETURN)
+}
+
+internal val Type.descriptor: String get() = JvmTypeLayout.storage(this).descriptor
+
+internal val PrimitiveType.typeClass: Class<*> get() = when (this) {
+    PrimitiveType.BOOLEAN -> Boolean::class.java
+    PrimitiveType.CHAR -> Char::class.java
+    PrimitiveType.INT -> Int::class.java
+    PrimitiveType.FLOAT -> Float::class.java
+    PrimitiveType.DOUBLE -> Double::class.java
+    PrimitiveType.STRING -> String::class.java
+    PrimitiveType.UNIT -> com.kingmang.ixion.runtime.UnitValue::class.java
+    PrimitiveType.ANY -> Any::class.java
+    PrimitiveType.NEVER -> error("never has no JVM value")
 }

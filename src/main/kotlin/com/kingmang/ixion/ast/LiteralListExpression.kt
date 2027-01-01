@@ -2,15 +2,15 @@ package com.kingmang.ixion.ast
 
 import com.kingmang.ixion.ExprVisitor
 import com.kingmang.ixion.lexer.Position
-import com.kingmang.ixion.runtime.IxType
-import com.kingmang.ixion.runtime.ListType
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.Type
 
 class LiteralListExpression(
     pos: Position?,
     val entries: MutableList<Expression>
 ) : Expression(pos) {
-    val elementType: IxType
-        get() = resolvedType<ListType>().contentType
+    val elementType: Type
+        get() = resolvedType<ListType>().element
 
     override fun <R> accept(visitor: ExprVisitor<R>): R {
         return visitor.visitLiteralList(this)

@@ -2,27 +2,27 @@ import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
 import com.kingmang.ixion.optimizer.BooleanAlgebraVisitor
-import com.kingmang.ixion.runtime.BuiltInType
+import com.kingmang.ixion.types.PrimitiveType
+import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import kotlin.random.Random
 
 class BooleanAlgebraVisitorTest {
     private val visitor = BooleanAlgebraVisitor()
     private fun token(type: TokenType, source: String = type.name) = Token(type, 1, 1, source)
 
     private fun variable(name: String): Expression =
-        IdentifierExpression(null, token(TokenType.IDENTIFIER, name)).also { it.realType = BuiltInType.BOOLEAN }
+        IdentifierExpression(null, token(TokenType.IDENTIFIER, name)).also { it.realType = PrimitiveType.BOOLEAN }
 
     private fun literal(value: Boolean): Expression =
         LiteralExpression(null, token(if (value) TokenType.TRUE else TokenType.FALSE, value.toString()))
-            .also { it.realType = BuiltInType.BOOLEAN }
+            .also { it.realType = PrimitiveType.BOOLEAN }
 
     private fun not(right: Expression): Expression =
-        PrefixExpression(null, token(TokenType.NOT, "!"), right).also { it.realType = BuiltInType.BOOLEAN }
+        PrefixExpression(null, token(TokenType.NOT, "!"), right).also { it.realType = PrimitiveType.BOOLEAN }
 
     private fun binary(left: Expression, op: TokenType, right: Expression): Expression =
-        BinaryExpression(null, left, token(op), right).also { it.realType = BuiltInType.BOOLEAN }
+        BinaryExpression(null, left, token(op), right).also { it.realType = PrimitiveType.BOOLEAN }
 
     private fun and(a: Expression, b: Expression) = binary(a, TokenType.AND, b)
     private fun or(a: Expression, b: Expression) = binary(a, TokenType.OR, b)
@@ -59,15 +59,15 @@ class BooleanAlgebraVisitorTest {
         assertTreeEquals(compact, visitor.rewriteExpression(compact))
         // Even if ANF would cancel these atoms, calls and guarded comparisons must survive.
         val call = CallExpression(null, variable("effect"), mutableListOf())
-            .also { it.realType = BuiltInType.BOOLEAN }
+            .also { it.realType = PrimitiveType.BOOLEAN }
         val comparison = binary(variable("x"), TokenType.GT, variable("y"))
         val index = IndexAccessExpression(null, variable("values"), literal(false))
-            .also { it.realType = BuiltInType.BOOLEAN }
+            .also { it.realType = PrimitiveType.BOOLEAN }
         for (unsafe in listOf(call, comparison, index)) {
             val expression = xor(unsafe, unsafe)
             assertTreeEquals(expression, visitor.rewriteExpression(expression))
         }
-        val numeric = xor(a, b).also { it.realType = BuiltInType.INT }
+        val numeric = xor(a, b).also { it.realType = PrimitiveType.INT }
         assertTreeEquals(numeric, visitor.rewriteExpression(numeric))
     }
 
@@ -169,7 +169,7 @@ class BooleanAlgebraVisitorTest {
 
     /** Evaluates a checked tree with a, b, and c supplied by the lowest three bits of [inputs]. */
     private fun evaluate(expression: Expression, inputs: Int): Boolean {
-        assertEquals(BuiltInType.BOOLEAN, expression.realType)
+        assertEquals(PrimitiveType.BOOLEAN, expression.realType)
         return when (expression) {
             is LiteralExpression -> expression.literal.type == TokenType.TRUE
             is IdentifierExpression -> inputs and (1 shl listOf(

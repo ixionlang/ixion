@@ -1,7 +1,6 @@
 import com.kingmang.ixion.codegen.JvmTypeLayout
-import com.kingmang.ixion.runtime.BuiltInType
+import com.kingmang.ixion.runtime.AppliedStructType
 import com.kingmang.ixion.runtime.StructType
-import com.kingmang.ixion.typechecker.SemanticTypes
 import com.kingmang.ixion.typechecker.TypeResolver
 import com.kingmang.ixion.types.*
 import com.kingmang.ixion.types.PrimitiveType.*
@@ -16,8 +15,8 @@ class TypeRelationsTest {
         assertTrue(TypeRelations.isAssignable(ANY, INT))
         assertTrue(TypeRelations.isAssignable(ANY, UNIT))
         assertFalse(TypeRelations.isAssignable(INT, ANY))
-        assertTrue(TypeResolver.typesMatch(BuiltInType.ANY, BuiltInType.INT))
-        assertFalse(TypeResolver.typesMatch(BuiltInType.INT, BuiltInType.ANY))
+        assertTrue(TypeResolver.typesMatch(PrimitiveType.ANY, PrimitiveType.INT))
+        assertFalse(TypeResolver.typesMatch(PrimitiveType.INT, PrimitiveType.ANY))
     }
 
     @Test
@@ -26,7 +25,7 @@ class TypeRelationsTest {
         assertTrue(TypeRelations.isAssignable(DOUBLE, INT))
         assertFalse(TypeRelations.isAssignable(CHAR, INT))
         assertFalse(TypeRelations.isAssignable(INT, DOUBLE))
-        assertFalse(TypeRelations.isAssignable(INT, BOOL))
+        assertFalse(TypeRelations.isAssignable(INT, BOOLEAN))
     }
 
     @Test
@@ -35,8 +34,8 @@ class TypeRelationsTest {
         assertFalse(TypeRelations.isAssignable(ListType(FLOAT), ListType(INT)))
         assertFalse(TypeRelations.isAssignable(AppliedType(box, listOf(ANY)), AppliedType(box, listOf(INT))))
         assertTrue(TypeRelations.isAssignable(AppliedType(box, listOf(INT)), AppliedType(box, listOf(INT))))
-        assertFalse(TypeResolver.typesMatch(com.kingmang.ixion.runtime.ListType(BuiltInType.ANY),
-            com.kingmang.ixion.runtime.ListType(BuiltInType.INT)))
+        assertFalse(TypeResolver.typesMatch(ListType(PrimitiveType.ANY),
+            ListType(PrimitiveType.INT)))
     }
 
     @Test
@@ -44,9 +43,9 @@ class TypeRelationsTest {
         val left = FunctionType(listOf(INT), INT)
         assertFalse(TypeRelations.isAssignable(left, FunctionType(listOf(INT), FLOAT)))
         assertFalse(TypeRelations.isAssignable(FunctionType(listOf(FLOAT), INT), left))
-        val a = com.kingmang.ixion.runtime.LambdaType(arrayListOf("x" to BuiltInType.INT), BuiltInType.INT,
+        val a = com.kingmang.ixion.runtime.LambdaType(arrayListOf("x" to PrimitiveType.INT), PrimitiveType.INT,
             com.kingmang.ixion.runtime.ixfunction.IxFunction1::class.java)
-        val b = a.copy(parameters = arrayListOf("y" to BuiltInType.INT))
+        val b = a.copy(parameters = arrayListOf("y" to PrimitiveType.INT))
         assertTrue(TypeResolver.typesMatch(a, b))
     }
 
@@ -76,7 +75,7 @@ class TypeRelationsTest {
     @Test
     fun common_type_uses_numeric_join_or_union_without_any_fallback() {
         assertEquals(FLOAT, TypeRelations.commonType(listOf(INT, NEVER, FLOAT)))
-        assertEquals(UnionType.of(listOf(BOOL, STRING)), TypeRelations.commonType(listOf(BOOL, STRING)))
+        assertEquals(UnionType.of(listOf(BOOLEAN, STRING)), TypeRelations.commonType(listOf(BOOLEAN, STRING)))
         assertEquals(NEVER, TypeRelations.commonType(emptyList()))
         assertTrue(TypeRelations.isAssignable(AppliedType(box), NEVER))
         assertFalse(TypeRelations.isAssignable(INT, UnresolvedType("Missing")))
@@ -112,7 +111,7 @@ class TypeRelationsTest {
     @Test
     fun nominal_identity_is_module_qualified_and_stable_during_resolution() {
         val first = StructType("Box", arrayListOf(), arrayListOf(), box)
-        val second = StructType("Box", arrayListOf("different" to BuiltInType.INT), arrayListOf(), box)
+        val second = StructType("Box", arrayListOf("different" to PrimitiveType.INT), arrayListOf(), box)
         val foreign = StructType("Box", arrayListOf(), arrayListOf(), box.copy(module = "other"))
         val map = hashMapOf(first to "registered")
         first.parameters.add("recursive" to first)
@@ -123,16 +122,16 @@ class TypeRelationsTest {
         assertEquals("registered", map[second])
         assertNotEquals(first, foreign)
         assertFalse(TypeResolver.typesMatch(first, foreign))
-        assertEquals(AppliedType(box), SemanticTypes.of(first))
+        assertEquals(AppliedType(box), first.identity)
     }
 
     @Test
     fun specialized_struct_identity_includes_arguments_in_declaration_order() {
         val type = StructType("Box", arrayListOf(), arrayListOf("T"), box)
-        val ints = com.kingmang.ixion.runtime.MonomorphizedStruct(type).apply { resolved["T"] = BuiltInType.INT }
-        val strings = com.kingmang.ixion.runtime.MonomorphizedStruct(type).apply { resolved["T"] = BuiltInType.STRING }
+        val ints = AppliedStructType(type, listOf(PrimitiveType.INT))
+        val strings = AppliedStructType(type, listOf(PrimitiveType.STRING))
         assertFalse(TypeResolver.typesMatch(ints, strings))
-        assertEquals(AppliedType(box, listOf(INT)), SemanticTypes.of(ints))
+        assertEquals(AppliedType(box, listOf(INT)), ints.identity)
     }
 
     @Test

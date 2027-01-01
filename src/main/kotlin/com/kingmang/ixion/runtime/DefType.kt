@@ -1,76 +1,52 @@
 package com.kingmang.ixion.runtime
 
-import com.kingmang.ixion.api.IxFile
 import com.kingmang.ixion.types.DeclarationId
 import com.kingmang.ixion.types.DeclarationKind
-import com.kingmang.ixion.typechecker.TypeUtils
-import org.objectweb.asm.commons.GeneratorAdapter
+import com.kingmang.ixion.types.DeclaredType
+import com.kingmang.ixion.types.FunctionType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.Type
+import com.kingmang.ixion.types.TypeParameter
 
-class DefType : StructType {
-    val localMap: MutableMap<String?, Int?> = HashMap()
-    val argMap: MutableMap<String?, Int?> = HashMap()
-    override var name: String
-    var returnType: IxType = BuiltInType.VOID
-    var ga: GeneratorAdapter? = null
-    var glue: Boolean = false
-    var jvmDescriptor: String? = null
-    var reifiedNative: Boolean = false
-    var hasReturn2: Boolean = false
-    var isPrefixed: Boolean = false
-    var owner: String? = null
-    var bridgeVoidToObject: Boolean = false
-    var reifiedArgumentIndex: Int = -1
+interface CallableType : DeclaredType {
+    override val identity get() = FunctionType(parameters.map { it.second.identity }, returnType.identity)
 
-    var external: IxFile? = null
+    val parameters: MutableList<Pair<String, Type>>
+    var returnType: Type
+}
 
-    constructor(
-        name: String, parameters: MutableList<Pair<String, IxType>>,
-        declarationId: DeclarationId = DeclarationId("", name, DeclarationKind.FUNCTION)
-    ) : super(
-        name,
-        parameters,
-        ArrayList<String>(),
-        declarationId
-    ) {
-        this.name = name
+data class NativeBinding(
+    val owner: String,
+    val methodName: String,
+    val descriptor: String,
+    val takesTypeTags: Boolean
+)
+
+class DefType(
+    override val name: String,
+    override val parameters: MutableList<Pair<String, Type>>,
+    val generics: MutableList<String> = mutableListOf(),
+    val declarationId: DeclarationId = DeclarationId("", name, DeclarationKind.FUNCTION),
+    val native: NativeBinding? = null
+) : CallableType {
+    override var returnType: Type = PrimitiveType.UNIT
+
+    val takesTypeTags get() = native?.takesTypeTags ?: hasGenerics()
+    val methodName get() = native?.methodName ?: "_$name"
+    val owner get() = native?.owner ?: declarationId.module
+
+    fun parameterTypes(arguments: Map<String, Type>): List<Type> {
+        val substitutions = generics.mapIndexed { index, name ->
+            val parameter = TypeParameter(declarationId, index, name)
+            parameter to (arguments[name] ?: parameter)
+        }.toMap()
+        return parameters.map { TypeSubstitution.apply(it.second, substitutions) }
     }
 
-    constructor(
-        name: String,
-        parameters: MutableList<Pair<String, IxType>>,
-        generics: MutableList<String>,
-        declarationId: DeclarationId = DeclarationId("", name, DeclarationKind.FUNCTION)
-    ) : super(name, parameters, generics, declarationId) {
-        this.name = name
-    }
-
-    override val defaultValue: Any?
-        get() = null
-
-    override val descriptor: String?
-        get() = null
-
-    override val internalName: String?
-        get() = null
-
-    override val loadVariableOpcode: Int
-        get() = 0
-
-    override val returnOpcode: Int
-        get() = 0
-
-    override val typeClass: Class<*>?
-        get() = null
-
-    override val isNumeric: Boolean
-        get() = false
-
-    override fun kind(): String {
-        return "function"
-    }
+    fun hasGenerics() = generics.isNotEmpty()
 
     override fun toString(): String {
-        return "def $name(${TypeUtils.parameterString(parameters)}) $returnType"
+        val args = parameters.joinToString { (name, type) -> "$name $type" }
+        return "def $name($args) $returnType"
     }
-
 }
