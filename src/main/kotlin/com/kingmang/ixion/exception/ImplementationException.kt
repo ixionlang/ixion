@@ -2,6 +2,6 @@ package com.kingmang.ixion.exception
 
 class ImplementationException : IxException(
     8,
-    "{0}",
-    "If you are seeing this message it indicates a regression in the compiler. Please contact the developers."
+    "Ixion compiler error. {0}",
+    "Please include the source expression and compiler version in a bug report."
 )

@@ -8,10 +8,17 @@ import com.kingmang.ixion.exception.RedeclarationException
 import com.kingmang.ixion.exception.TypeDeclarationException
 import com.kingmang.ixion.modules.Modules
 import com.kingmang.ixion.runtime.*
+import com.kingmang.ixion.typechecker.BuiltinNames
+import com.kingmang.ixion.typechecker.TypeSyntax
 import com.kingmang.ixion.types.DeclarationId
 import com.kingmang.ixion.types.DeclarationKind
-import com.kingmang.ixion.typechecker.TypeUtils
-import com.kingmang.ixion.typechecker.TypeSyntax
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.TupleType
+import com.kingmang.ixion.types.Type
+import com.kingmang.ixion.types.TypeParameter
+import com.kingmang.ixion.types.UnionType
+import com.kingmang.ixion.types.UnresolvedType
 import java.util.IdentityHashMap
 
 /** Register all nominal declarations before resolving fields, aliases and function signatures. */
@@ -21,7 +28,7 @@ class DeclarationCollector @JvmOverloads constructor(
     private val prelude: PreludeBindings? = PreludeLoader.load(api)
 ) {
     private val declarations = IdentityHashMap<IxFile, Map<String, Statement>>()
-    private val aliases = IdentityHashMap<TypeAliasStatement, IxType>()
+    private val aliases = IdentityHashMap<TypeAliasStatement, Type>()
     private val visitingAliases = ArrayList<TypeAliasStatement>()
 
     fun collect() {
@@ -39,10 +46,10 @@ class DeclarationCollector @JvmOverloads constructor(
         }
         for (file in files) {
             for ((name, functions) in file.rootContext.localFunctions()) {
-                val seen = hashSetOf<List<com.kingmang.ixion.types.Type>>()
+                val seen = hashSetOf<List<Type>>()
                 for (function in functions) {
                     val signature = function.parameters.map {
-                        com.kingmang.ixion.typechecker.SemanticTypes.of(it.second)
+                        it.second.identity
                     }
                     if (!seen.add(signature)) {
                         TypeDeclarationException().send(api, file.sourceFile, declarations.getValue(file)
@@ -78,15 +85,11 @@ class DeclarationCollector @JvmOverloads constructor(
                 }
                 for ((name, type) in imported.exports) {
                     if (type != null && name != null) {
-                        if (type is DefType) {
-                            type.external = imported
-                        }
                         file.rootContext.addVariable("${imported.name}::$name", type)
                     }
                 }
                 for ((name, functions) in imported.exportedFunctions) {
                     functions.forEach { function ->
-                        function.external = imported
                         file.rootContext.addFunction("${imported.name}::$name", function)
                     }
                 }
@@ -102,10 +105,10 @@ class DeclarationCollector @JvmOverloads constructor(
             for (outer in file.statements.filterIsInstance<ExportStatement>()) {
                 val name = exportedName(outer.stmt) ?: continue
                 val type = file.exportedTypes[name] ?: file.exports[name]
-                val seen = hashSetOf<com.kingmang.ixion.types.Type>()
+                val seen = hashSetOf<Type>()
                 val nominal = hashSetOf<DeclarationId>()
-                fun check(type: IxType) {
-                    if (type !is ConstructorType && !seen.add(com.kingmang.ixion.typechecker.SemanticTypes.of(type))) {
+                fun check(type: Type) {
+                    if (type !is ConstructorType && !seen.add(type.identity)) {
                         return
                     }
                     when (type) {
@@ -158,14 +161,16 @@ class DeclarationCollector @JvmOverloads constructor(
 
                         is AliasType -> check(type.body)
                         is TupleType -> type.elements.forEach(::check)
-                        is ListType -> check(type.contentType)
-                        is UnionType -> type.types.forEach(::check)
+                        is ListType -> check(type.element)
+                        is UnionType -> type.alternatives.forEach(::check)
                         is LambdaType -> {
                             type.parameters.forEach {
                                 check(it.second)
                             }
                             check(type.returnType)
                         }
+
+                        else -> Unit
                     }
                 }
                 type?.let(::check)
@@ -189,7 +194,7 @@ class DeclarationCollector @JvmOverloads constructor(
                     else -> continue
                 }
                 val seen = hashSetOf<Pair<DeclarationId, Boolean>>()
-                fun walk(type: IxType, positive: Boolean) {
+                fun walk(type: Type, positive: Boolean) {
                     val id = when (type) {
                         is StructType -> type.declarationId
                         is AdtType -> type.declaration.id
@@ -226,13 +231,15 @@ class DeclarationCollector @JvmOverloads constructor(
                             walk(type.returnType, positive)
                         }
 
-                        is ListType -> walk(type.contentType, positive)
+                        is ListType -> walk(type.element, positive)
                         is TupleType -> type.elements.forEach {
                             walk(it, positive)
                         }
-                        is UnionType -> type.types.forEach {
+                        is UnionType -> type.alternatives.forEach {
                             walk(it, positive)
                         }
+
+                        else -> Unit
                     }
                 }
                 when (root) {
@@ -268,7 +275,7 @@ class DeclarationCollector @JvmOverloads constructor(
     private fun resolveEnum(file: IxFile, node: EnumStatement) {
         val declaration = (file.rootContext.getType(node.name.source) as AdtType).declaration
         val parameters = declaration.parameters.associateBy {
-            it.key
+            it.name
         }
         checkFields(file, node, node.variants.map {
             it.name.source
@@ -356,7 +363,7 @@ class DeclarationCollector @JvmOverloads constructor(
                     }
                     checkParameters(file, statement, names)
                     val declaration = AdtDeclaration(id, names.mapIndexed { i, name ->
-                        GenericType(name, id, i)
+                        TypeParameter(id, i, name)
                     })
                     file.rootContext.addType(statement.name.source, declaration.applied(declaration.parameters))
                 }
@@ -383,7 +390,7 @@ class DeclarationCollector @JvmOverloads constructor(
     }
 
     private fun claim(file: IxFile, entries: MutableMap<String, Statement>, name: String, node: Statement): Boolean {
-        if (name in entries || TypeUtils.getFromString(name) != null ||
+        if (name in entries || BuiltinNames.lookup(name) != null ||
             name == "unit" || name == "never" || prelude?.exports?.containsKey(name) == true
         ) {
             TypeDeclarationException().send(api, file.sourceFile, node, "duplicate or reserved type $name")
@@ -395,7 +402,7 @@ class DeclarationCollector @JvmOverloads constructor(
 
     private fun checkParameters(file: IxFile, node: Statement, names: List<String>) {
         if (names.size != names.distinct().size || names.any {
-            TypeUtils.getFromString(it) != null
+            BuiltinNames.lookup(it) != null
         }) {
             TypeDeclarationException().send(api, file.sourceFile, node, "duplicate or reserved type parameter")
         }
@@ -405,7 +412,7 @@ class DeclarationCollector @JvmOverloads constructor(
         val type = file.rootContext.getType(node.name.source) as? StructType ?: return
         val parameters =
             type.generics.mapIndexed { index, name ->
-                name to GenericType(name, type.declarationId, index)
+                name to TypeParameter(type.declarationId, index, name)
             }.toMap()
         checkFields(file, node, node.fields.map {
             it.name.source
@@ -419,7 +426,7 @@ class DeclarationCollector @JvmOverloads constructor(
         val function = node.functionType ?: return
         val parameters =
             function.generics.mapIndexed { index, name ->
-                name to GenericType(name, function.declarationId, index)
+                name to TypeParameter(function.declarationId, index, name)
             }
                 .toMap()
         checkFields(file, node, node.parameters.orEmpty().map {
@@ -431,7 +438,7 @@ class DeclarationCollector @JvmOverloads constructor(
             })
         function.returnType = node.returnType?.let {
             resolve(file, it, parameters)
-        } ?: BuiltInType.VOID
+        } ?: PrimitiveType.UNIT
     }
 
     private fun checkFields(file: IxFile, node: Statement, names: List<String>) {
@@ -440,7 +447,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
-    private fun resolveAlias(file: IxFile, node: TypeAliasStatement): IxType {
+    private fun resolveAlias(file: IxFile, node: TypeAliasStatement): Type {
         aliases[node]?.let {
             return it
         }
@@ -451,18 +458,18 @@ class DeclarationCollector @JvmOverloads constructor(
                 it.identifier.source
             }
             TypeDeclarationException().send(api, file.sourceFile, node, "cyclic alias $cycle")
-            return UnknownType(node.identifier.source)
+            return UnresolvedType(node.identifier.source)
         }
         visitingAliases.add(node)
         val id = DeclarationId(file.fullRelativePath, node.identifier.source, DeclarationKind.STRUCT)
         val parameters = node.generics.mapIndexed { i, name ->
-            GenericType(name.source, id, i)
+            TypeParameter(id, i, name.source)
         }
         checkParameters(file, node, parameters.map {
-            it.key
+            it.name
         })
         val body = resolve(file, node.typeStmt, parameters.associateBy {
-            it.key
+            it.name
         })
         val type = if (parameters.isEmpty()) body else AliasType(parameters, body)
         visitingAliases.removeAt(visitingAliases.lastIndex)
@@ -471,7 +478,7 @@ class DeclarationCollector @JvmOverloads constructor(
         return type
     }
 
-    private fun resolve(file: IxFile, node: TypeStatement, parameters: Map<String, GenericType> = emptyMap()): IxType {
+    private fun resolve(file: IxFile, node: TypeStatement, parameters: Map<String, TypeParameter> = emptyMap()): Type {
         return TypeSyntax.resolve(node, { name, syntax ->
             parameters[name] ?: lookup(file, name, syntax)
         }, {
@@ -479,7 +486,7 @@ class DeclarationCollector @JvmOverloads constructor(
         })
     }
 
-    private fun lookup(file: IxFile, name: String, node: TypeStatement): IxType {
+    private fun lookup(file: IxFile, name: String, node: TypeStatement): Type {
         file.rootContext.getType(name)?.let {
             return it
         }
@@ -507,7 +514,7 @@ class DeclarationCollector @JvmOverloads constructor(
             }
         }
         IdentifierNotFoundException().send(api, file.sourceFile, node, name)
-        return UnknownType(name)
+        return UnresolvedType(name)
     }
 
     private fun publishExports(file: IxFile) {

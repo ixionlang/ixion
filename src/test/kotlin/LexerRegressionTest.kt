@@ -1,13 +1,13 @@
 import com.kingmang.ixion.CombinedOutputCapture
 import com.kingmang.ixion.api.IxApi
 import com.kingmang.ixion.exception.IxException.CompilerError
+import java.io.File
+import java.net.URLClassLoader
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Tag
-import java.io.File
-import java.net.URLClassLoader
+import org.junit.jupiter.api.Test
 
 class LexerRegressionTest {
     @Test
@@ -33,12 +33,12 @@ class LexerRegressionTest {
 
     @Test
     fun index_must_be_an_integer() {
-        assertCompileError("lexer_index_type_invalid.ix", "Argument of type `BOOLEAN` cannot supply a parameter of type `int`.")
+        assertCompileError("lexer_index_type_invalid.ix", "Expected an argument of type `int`, received `BOOLEAN`.")
     }
 
     @Test
     fun target_must_support_indexing() {
-        assertCompileError("lexer_index_target_invalid.ix", "Operator `[]` cannot be applied")
+        assertCompileError("lexer_index_target_invalid.ix", "Operator `[]` does not support operands")
     }
 
     @Test

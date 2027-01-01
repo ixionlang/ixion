@@ -2,6 +2,11 @@ import com.kingmang.ixion.CombinedOutputCapture
 import com.kingmang.ixion.api.IxApi
 import com.kingmang.ixion.exception.IxException.CompilerError
 import com.kingmang.ixion.runtime.IxionExitException
+import java.lang.reflect.InvocationTargetException
+import java.net.URLClassLoader
+import java.nio.file.Files
+import java.nio.file.Path
+import javax.tools.ToolProvider
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -10,13 +15,8 @@ import org.objectweb.asm.ClassVisitor
 import org.objectweb.asm.Label
 import org.objectweb.asm.MethodVisitor
 import org.objectweb.asm.Opcodes.ASM9
-import java.net.URLClassLoader
-import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Modifier.isFinal as javaModifierFinal
 import java.lang.reflect.Modifier.isPrivate as javaModifierPrivate
-import java.nio.file.Files
-import java.nio.file.Path
-import javax.tools.ToolProvider
 
 class DataLanguageTest {
     @TempDir lateinit var temporary: Path
@@ -91,6 +91,29 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, expected, optimize = optimize)
     }
 
+    @Test
+    fun numeric_promotion_preserves_precision_and_evaluation_order() {
+        val source = """
+            use <std>
+            def left(): float { std::println("left") return 1.5 }
+            def right(): double { std::println("right") return 2.5d }
+            def main() {
+                std::println('A' + 1)
+                std::println(1 + 'A')
+                std::println('A' + 0.5)
+                std::println(16777217.0 - 16777216.0d)
+                std::println(16777217 == 16777216.0)
+                std::println(left() + right())
+                std::println(right() - left())
+                std::println('9' % '2' + 0)
+            }
+        """
+        val expected = "66\n66\n65.5\n0.0\ntrue\nleft\nright\n4.0\nright\nleft\n1.0\n7"
+        for (optimize in listOf(false, true)) {
+            execute(source, expected, optimize = optimize)
+        }
+    }
+
     @Test fun char_remainder_uses_code_units_with_and_without_optimization() {
         for (optimize in listOf(false, true)) {
             val root = project("""
@@ -102,6 +125,46 @@ class DataLanguageTest {
                 val result = loader.loadClass(name).getMethod("_remainder").invoke(null) as Char
                 assertEquals(7, result.code, "57 % 50, optimize=$optimize")
             }
+        }
+    }
+
+    @Test
+    fun nested_fields_follow_the_applied_types_in_declaration_order() {
+        val source = """
+            use <std>
+            type Box[T] = struct { value: T }
+            type Pair[A, B] = struct { first: A, second: B }
+            def main() {
+                let pair = Pair[Box[int], Box[string]](Box[int](7), Box[string]("ok"))
+                let reverse = Pair[Box[string], Box[int]](pair.second, pair.first)
+                let n: int = reverse.second.value
+                let text: string = reverse.first.value
+                std::println(n)
+                std::println(text)
+            }
+        """
+        for (optimize in listOf(false, true)) {
+            execute(source, "7\nok", optimize = optimize)
+        }
+    }
+
+    @Test
+    fun field_lookup_stops_at_the_first_invalid_receiver() {
+        for (path in listOf("missing.value", "value.value.missing")) {
+            val source = """
+                type Box[T] = struct { value: T }
+                def main() {
+                    let box = Box[int](7)
+                    let bad = box.$path
+                }
+            """.trimIndent()
+            val api = IxApi()
+            api.parse(project(source).toString(), "", "program.ix")
+            val error = assertThrows(CompilerError::class.java) { api.analyze() }
+            val field = error.errorData!!.filterNotNull().single { it.code == 5 }
+            val prefix = if (path.startsWith("missing")) "box." else "box.value."
+            assertEquals(4, field.line)
+            assertEquals(source.lines()[3].indexOf(prefix) + prefix.length + 1, field.col)
         }
     }
 
@@ -530,6 +593,75 @@ class DataLanguageTest {
             }
         """, "1.0\n1.0\n3.0\n4.0\n5.0")
     }
+    @Test
+    fun generated_method_descriptors_preserve_unit_lists_and_hidden_type_tags() {
+        val source = """
+            type Box[T] = struct { value: T }
+            def echo(x: unit): unit { return x }
+            def id[T](x: T): T { return x }
+            def take(xs: int[], f: (double) => double): double { return f(2.0d) }
+            def main() {}
+        """
+        for (java in listOf(false, true)) {
+            val root = project(source)
+            val name = compile(root, java)
+            val urls = arrayOf(root.resolve(".out").toUri().toURL())
+            URLClassLoader(urls, javaClass.classLoader).use { loader ->
+                val methods = loader.loadClass(name).declaredMethods.associateBy { it.name }
+                fun descriptor(method: String) = org.objectweb.asm.Type.getMethodDescriptor(methods.getValue(method))
+                val runtime = "com/kingmang/ixion/runtime"
+                assertEquals("(L$runtime/UnitValue;)V", descriptor("_echo"))
+                assertEquals("(Ljava/lang/Object;[Ljava/lang/String;)Ljava/lang/Object;", descriptor("_id"))
+                assertEquals(
+                    "(L$runtime/CollectionUtil\$IxListWrapper;L$runtime/ixfunction/IxFunction1;)D",
+                    descriptor("_take")
+                )
+            }
+        }
+    }
+
+    @Test
+    fun nested_lambdas_keep_double_captures_and_local_slots_separate() {
+        val source = """
+            use <std>
+            def main() {
+                let offset = 1.5d
+                let outer: (double) => double = lambda (a) {
+                    let n = a + offset
+                    let inner: (double) => double = lambda (b) { return b + n }
+                    return inner(2.0d) + n
+                }
+                std::println(outer(3.0d))
+                std::println(offset)
+            }
+        """
+        for (optimize in listOf(false, true)) execute(source, "11.0\n1.5", optimize = optimize)
+    }
+
+    @Test
+    fun numeric_suffixes_and_trailing_commas_are_consistent() {
+        val source = """
+            use <std>
+            def main() {
+                let xs: float[] = [1f, 2e1,]
+                std::println(std::len(xs,))
+                std::println(1e1d + 1f)
+                std::println(3.0e38 * 2.0)
+            }
+        """
+        for (optimize in listOf(false, true)) execute(source, "2\n11.0\nInfinity", optimize = optimize)
+    }
+
+    @Test
+    fun unit_parameter_can_be_returned_from_a_named_function() {
+        val source = """
+            use <std>
+            def echo(value: unit): unit { return value }
+            def main() { std::println(echo(())) }
+        """
+        for (optimize in listOf(false, true)) execute(source, "()", optimize = optimize)
+    }
+
     @Test fun unit_is_a_data_value_and_never_contributes_no_result() {
         execute("""
             use <std>

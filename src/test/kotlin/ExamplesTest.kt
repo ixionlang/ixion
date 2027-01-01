@@ -1,9 +1,8 @@
 import com.kingmang.ixion.Ixion
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
 
 class ExamplesTest {
 
@@ -84,12 +83,12 @@ class ExamplesTest {
 
     @Test
     fun specification_pub_only_wraps_exportable_statements() {
-        ixAssertError("specification_pub_invalid.ix", "Can only export struct, type alias, variable, enum or function.")
+        ixAssertError("specification_pub_invalid.ix", "Expected a type, binding or function declaration after pub.")
     }
 
     @Test
     fun specification_case_requires_binding_name() {
-        ixAssertError("specification_case_invalid.ix", "Expected name for reified value before `=>` in case statement.")
+        ixAssertError("specification_case_invalid.ix", "A type pattern needs a binding before `=>`.")
     }
 
     @Test

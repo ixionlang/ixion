@@ -1,50 +1,27 @@
 package com.kingmang.ixion.runtime
 
+import com.kingmang.ixion.types.AppliedType
 import com.kingmang.ixion.types.DeclarationId
 import com.kingmang.ixion.types.DeclarationKind
-import org.objectweb.asm.Opcodes
+import com.kingmang.ixion.types.DeclaredType
+import com.kingmang.ixion.types.Type
 import java.io.Serializable
 
 open class StructType(
     override var name: String,
-    open val parameters: MutableList<Pair<String, IxType>>,
+    open val parameters: MutableList<Pair<String, Type>>,
     open val generics: MutableList<String>,
     val declarationId: DeclarationId = DeclarationId("", name, DeclarationKind.STRUCT)
-) : IxType, Serializable {
+) : DeclaredType, Serializable {
     open var qualifiedName: String? = null
     open var parentName: String? = null
 
     override fun equals(other: Any?): Boolean =
         other is StructType && other !is AppliedStructType && this !is AppliedStructType && declarationId == other.declarationId
 
-    override val defaultValue: Any?
-        get() = null
+    override val identity get() = AppliedType(declarationId)
 
-    override val descriptor: String?
-        get() = "L${qualifiedName!!.replace(":", "/")};"
-
-    override val internalName: String?
-        get() = name.replace(".", "/")
-
-    override val loadVariableOpcode: Int
-        get() = Opcodes.ALOAD
-
-    override val returnOpcode: Int
-        get() = Opcodes.ARETURN
-
-    override val typeClass: Class<*>?
-        get() = null
-
-    fun hasGenerics(): Boolean {
-        return !generics.isEmpty()
-    }
-
-    override val isNumeric: Boolean
-        get() = false
-
-    override fun kind(): String {
-        return "struct"
-    }
+    fun hasGenerics() = generics.isNotEmpty()
 
     // Printing a recursive declaration must not expand its fields recursively.
     override fun toString(): String =

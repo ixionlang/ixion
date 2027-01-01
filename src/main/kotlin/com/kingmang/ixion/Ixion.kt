@@ -49,23 +49,11 @@ class Ixion {
 
     @Throws(IOException::class, InterruptedException::class)
     fun executeBytecode(className: String?) {
-        val javaBin = Path.of(System.getProperty("java.home"), "bin", "java").toString()
-        val inheritedClasspath = System.getProperty("java.class.path")
-        val fullClasspath = IxionConstant.OUT_DIR + File.pathSeparator + inheritedClasspath
-
-        val processBuilder = ProcessBuilder(
-            javaBin,
-            "-cp",
-            fullClasspath,
-            className
-        )
-        processBuilder.inheritIO()
-        val process = processBuilder.start()
-
-        val status = process.waitFor()
-        if (status != 0) {
-            System.err.println("Process finished with exit code $status")
-        }
+        val executable = Path.of(System.getProperty("java.home"), "bin", "java")
+        val classpath = listOf(IxionConstant.OUT_DIR, System.getProperty("java.class.path"))
+        val command = ProcessBuilder(executable.toString(), "-cp", classpath.joinToString(File.pathSeparator), className)
+        val code = command.inheritIO().start().waitFor()
+        if (code != 0) System.err.println("Ixion program exited with status $code.")
     }
 
     @Throws(IOException::class, InterruptedException::class)
@@ -92,21 +80,7 @@ class Ixion {
     }
 
     @Throws(IOException::class, InterruptedException::class)
-    fun executeJava(className: String?) {
-        val processBuilder = ProcessBuilder(
-            Path.of(System.getProperty("java.home"), "bin", "java").toString(),
-            "-cp",
-            IxionConstant.OUT_DIR + File.pathSeparator + System.getProperty("java.class.path"),
-            className
-        )
-        processBuilder.inheritIO()
-        val process = processBuilder.start()
-
-        val status = process.waitFor()
-        if (status != 0) {
-            System.err.println("Process finished with exit code $status")
-        }
-    }
+    fun executeJava(className: String?) = executeBytecode(className)
 
     @Throws(IOException::class, InterruptedException::class)
     fun compileAndRunJava(projectRoot: String, basePath: String?, className: String?) {

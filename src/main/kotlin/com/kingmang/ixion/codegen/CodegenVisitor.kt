@@ -3,61 +3,52 @@ package com.kingmang.ixion.codegen
 import com.kingmang.ixion.Visitor
 import com.kingmang.ixion.api.Context
 import com.kingmang.ixion.api.IxApi
-import com.kingmang.ixion.api.IxApi.Companion.exit
 import com.kingmang.ixion.api.IxFile
-import com.kingmang.ixion.api.IxionConstant.ArrayListType
 import com.kingmang.ixion.api.IxionConstant.Init
 import com.kingmang.ixion.api.IxionConstant.IteratorType
 import com.kingmang.ixion.api.IxionConstant.ListWrapperType
 import com.kingmang.ixion.api.IxionConstant.ObjectType
 import com.kingmang.ixion.api.IxionConstant.PublicStatic
 import com.kingmang.ixion.ast.*
-import com.kingmang.ixion.exception.ImplementationException
-import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
 import com.kingmang.ixion.matching.PatternTest
 import com.kingmang.ixion.runtime.*
-import com.kingmang.ixion.runtime.BuiltInType.Companion.getFromToken
-import com.kingmang.ixion.runtime.BuiltInType.Companion.widenings
-import com.kingmang.ixion.typechecker.TypeResolver
+import com.kingmang.ixion.typechecker.BinaryRules
 import com.kingmang.ixion.typechecker.Coercions
 import com.kingmang.ixion.typechecker.ControlFlow
-import com.kingmang.ixion.typechecker.TypeTags
+import com.kingmang.ixion.typechecker.Literals
 import com.kingmang.ixion.typechecker.TagExpression
-import com.kingmang.ixion.typechecker.SemanticTypes
+import com.kingmang.ixion.typechecker.TypeTags
+import com.kingmang.ixion.types.ExternalType
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.TypeParameter
+import com.kingmang.ixion.types.UnionType
+import com.kingmang.ixion.types.UnresolvedType
+import java.util.*
 import org.apache.commons.lang3.NotImplementedException
 import org.objectweb.asm.*
 import org.objectweb.asm.commons.GeneratorAdapter
 import org.objectweb.asm.commons.Method
-import com.kingmang.ixion.api.SourceFile
-import java.util.*
+import com.kingmang.ixion.types.Type as LanguageType
 
-class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFile, cw: ClassWriter) :
-    Visitor<Optional<ClassWriter>> {
-    private val file: SourceFile
+class CodegenVisitor(
+    private val api: IxApi,
+    rootContext: Context?,
+    private val source: IxFile,
     private val cw: ClassWriter
-    private val structWriters: MutableMap<StructType, ClassWriter> = HashMap()
-    private val functionStack = Stack<DefType>()
+) : Visitor<Optional<ClassWriter>> {
+    private val file = source.sourceFile
+    private val structWriters = mutableMapOf<StructType, ClassWriter>()
+    private val functionStack = Stack<MethodContext>()
+    private val generator: GeneratorAdapter get() = functionStack.peek().ga
+    private var currentContext = rootContext
     private var lambdaCounter = 0
 
-    var currentContext: Context?
-
-    init {
-        this.currentContext = this.rootContext
-        this.cw = cw
-        this.file = source.sourceFile
-    }
-
-    fun getStructWriters(): Map<StructType, ClassWriter> {
-        return this.structWriters
-    }
-
-    private fun specialized(type: IxType): IxType = type
-    private fun tagArgument(function: DefType): Int =
-        if (function.reifiedArgumentIndex >= 0) function.reifiedArgumentIndex else function.parameters.size
+    fun getStructWriters(): Map<StructType, ClassWriter> = structWriters
 
     private fun emitTag(tag: TagExpression) {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         when (tag) {
             is TagExpression.Text -> ga.push(tag.value)
             is TagExpression.Parameter -> {
@@ -66,7 +57,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                 require(index >= 0) {
                     "Unbound runtime type parameter ${tag.name}"
                 }
-                ga.loadArg(tagArgument(function))
+                ga.loadArg(function.tagArgument)
                 ga.push(index)
                 ga.arrayLoad(Type.getType(String::class.java))
             }
@@ -103,8 +94,8 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         }
     }
 
-    private fun emitTags(types: List<IxType>) {
-        val ga = functionStack.peek().ga!!
+    private fun emitTags(types: List<LanguageType>) {
+        val ga = generator
         ga.push(types.size)
         ga.newArray(Type.getType(String::class.java))
         for ((index, type) in types.withIndex()) {
@@ -115,39 +106,31 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         }
     }
 
-    private fun box(type: IxType) {
-        val ga = functionStack.peek().ga!!
-        if (type === BuiltInType.VOID) {
-            ga.getStatic(
-                Type.getType(UnitValue::class.java),
-                "INSTANCE",
-                Type.getType(UnitValue::class.java)
-            )
-        } else if (type is BuiltInType) {
-            type.doBoxing(ga)
-        }
+    private fun box(type: LanguageType) {
+        val ga = generator
+        if (type is PrimitiveType) JvmPrimitives.box(ga, type)
     }
 
-    private fun fromObject(type: IxType) {
-        val ga = functionStack.peek().ga!!
+    private fun fromObject(type: LanguageType) {
+        val ga = generator
         when (type) {
-            is GenericType -> Unit
-            is BuiltInType -> if (type !== BuiltInType.ANY && type !== BuiltInType.VOID) type.doUnboxing(ga)
+            is TypeParameter -> Unit
+            is PrimitiveType -> if (type !== PrimitiveType.ANY && type !== PrimitiveType.NEVER) JvmPrimitives.unbox(ga, type)
             else -> ga.checkCast(Type.getType(type.descriptor))
         }
     }
 
     private fun functionDescriptor(type: DefType): String {
-        val nativeDescriptor = type.jvmDescriptor
-        if (type.glue && nativeDescriptor != null) {
-            return nativeDescriptor
-        }
-        val descriptor = CollectionUtil.getMethodDescriptor(type.parameters, type.returnType)
-        return if (type.generics.isEmpty() || type.glue) descriptor else descriptor.replace(")", "[Ljava/lang/String;)")
+        type.native?.let { return it.descriptor }
+        val descriptor = JvmTypeLayout.methodDescriptor(
+            type.parameters.map { it.second.identity },
+            type.returnType.identity
+        )
+        return if (!type.takesTypeTags) descriptor else descriptor.replace(")", "[Ljava/lang/String;)")
     }
 
     private fun emitAdt(type: AdtType, variant: AdtVariant, args: List<Expression>) {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         val runtime = Type.getType(AdtValue::class.java)
         ga.newInstance(runtime)
         ga.dup()
@@ -168,17 +151,10 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
     }
 
     /** Convert an already evaluated stack value to its expected language type. */
-    private fun coerce(actual: IxType, expected: IxType) {
-        val from = specialized(actual)
-        val to = specialized(expected)
-        val ga = functionStack.peek().ga!!
-        if (to === BuiltInType.VOID || to === UnitType) {
-            if (from !== BuiltInType.VOID && from !== NeverType && to === BuiltInType.VOID) {
-                ga.pop()
-            }
-            return
-        }
-        if (to is GenericType) {
+    private fun coerce(from: LanguageType, to: LanguageType) {
+        val ga = generator
+        if (to === PrimitiveType.UNIT || from === PrimitiveType.NEVER) return
+        if (to is TypeParameter) {
             box(from)
             return
         }
@@ -195,19 +171,19 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
             } else {
                 val alternative = Coercions.unionTarget(to, from)
                 coerce(from, alternative)
-                if (alternative is BuiltInType) {
-                    alternative.doBoxing(ga)
+                if (alternative is PrimitiveType) {
+                    JvmPrimitives.box(ga, alternative)
                 }
             }
-        } else if ((to === BuiltInType.ANY || to is ExternalType && to.foundClass == Any::class.java) && from is BuiltInType) {
-            from.doBoxing(ga)
-        } else if (to is BuiltInType && from is BuiltInType && to != from && to.isNumeric && from.isNumeric) {
-            ga.cast(Type.getType(from.descriptor), Type.getType(to.descriptor))
+        } else if ((to === PrimitiveType.ANY || to is ExternalType && to.foundClass == Any::class.java) && from is PrimitiveType) {
+            JvmPrimitives.box(ga, from)
+        } else if (to is PrimitiveType && from is PrimitiveType && to != from && to.isNumeric && from.isNumeric) {
+            JvmPrimitives.convert(ga, from, to)
         }
     }
 
     override fun visitUnit(expression: UnitExpression): Optional<ClassWriter> {
-        functionStack.peek().ga!!.getStatic(
+        generator.getStatic(
             Type.getType(UnitValue::class.java),
             "INSTANCE",
             Type.getType(UnitValue::class.java)
@@ -216,7 +192,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
     }
 
     override fun visitTuple(expression: TupleExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         val type = expression.tupleType
         val runtime = Type.getType(TupleValue::class.java)
         ga.newInstance(runtime)
@@ -248,7 +224,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
     }
 
     override fun visitUpdate(expression: UpdateExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         val type = expression.structType
         val raw = if (type is AppliedStructType) type.base else type
         expression.base.accept(this)
@@ -267,7 +243,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
             coerce(value.realType, expectedType)
 
             val rawFieldType = rawField.second
-            if (rawFieldType is GenericType) {
+            if (rawFieldType is TypeParameter) {
                 box(expectedType)
             }
 
@@ -296,7 +272,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         }
         val descriptor =
             raw.parameters.joinToString("") {
-                it.second.descriptor!!
+                it.second.descriptor
             } + if (raw.hasGenerics()) "Ljava/lang/String;" else ""
         ga.invokeConstructor(Type.getType(raw.descriptor), Method("<init>", "($descriptor)V"))
         return Optional.empty()
@@ -321,7 +297,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
 
     override fun visitCaseExpression(expression: CaseExpression): Optional<ClassWriter> {
         val function = functionStack.peek()
-        val ga = function.ga!!
+        val ga = function.ga
         val branchLabels = List(expression.branches.size) { Label() }
         val noMatch = Label()
         val keys = caseKeys(expression)
@@ -339,7 +315,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
             null
         }
         val result =
-            if (expression.realType === NeverType) -1 else ga.newLocal(Type.getType(expression.realType.descriptor))
+            if (expression.realType === PrimitiveType.NEVER) -1 else ga.newLocal(Type.getType(expression.realType.descriptor))
         val end = Label()
         val previousContext = currentContext
         val previousLocals = HashMap(function.localMap)
@@ -375,7 +351,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                 }
             }
             branch.body.accept(this)
-            if (branch.body.realType !== NeverType) {
+            if (branch.body.realType !== PrimitiveType.NEVER) {
                 coerce(branch.body.realType, expression.realType)
                 ga.storeLocal(result)
                 ga.goTo(end)
@@ -398,10 +374,9 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    //TODO : rename method
     private fun caseKeys(expression: CaseExpression): List<Int>? {
         val branches = expression.branches
-        if (expression.subject.realType !== BuiltInType.INT || branches.size < 2 ||
+        if (expression.subject.realType !== PrimitiveType.INT || branches.size < 2 ||
             branches.last().pattern !is WildcardPattern || branches.any { it.guard != null }
         ) {
             return null
@@ -418,288 +393,146 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return statement.accept(this)
     }
 
-    /**
-     * Обрабатывает объявление псевдонима типа.
-     * Поскольку псевдонимы не требуют генерации байт-кода, метод возвращает пустой Optional.
-     * @param statement Выражение псевдонима типа
-     * @return Пустой Optional
-     */
     override fun visitTypeAlias(statement: TypeAliasStatement): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для операции присваивания значения переменной или полю объекта.
-     * Для идентификаторов сохраняет значение в локальную переменную, для доступа к полям объекта - использует putField.
-     * @param expression Выражение присваивания
-     * @return Пустой Optional
-     */
     override fun visitAssignExpr(expression: AssignExpression): Optional<ClassWriter> {
-        val funcType = functionStack.peek()
-        val ga = funcType.ga
-
-        when (expression.left) {
-            is IdentifierExpression -> {
-                expression.right.accept(this)
-                coerce(expression.right.realType, expression.left.realType)
-                val index = funcType.localMap[expression.left.identifier.source]
-                ga!!.storeLocal(index!!)
-            }
-
-            is PropertyAccessExpression -> {
-                val lType = expression.left.realType
-                val rType = expression.right.realType
-
-                val root: Expression = expression.left.expression
-                root.accept(this)
-
-                val typeChain: MutableList<IxType?> = expression.left.typeChain
-                val identifiers: MutableList<IdentifierExpression> = expression.left.identifiers
-                for (i in 0..<typeChain.size - 2) {
-                    val current = typeChain[i]
-                    val next = typeChain[i + 1]
-                    val fieldName = identifiers[i].identifier.source
-                    ga!!.getField(Type.getType(current!!.descriptor), fieldName, Type.getType(next!!.descriptor))
-                }
-
-                expression.right.accept(this)
-
-                coerce(rType, lType)
-
-                ga!!.putField(
-                    Type.getType(typeChain[typeChain.size - 2]!!.descriptor),
-                    identifiers[identifiers.size - 1].identifier.source,
-                    Type.getType(typeChain[typeChain.size - 1]!!.descriptor)
-                )
-            }
-
-            else -> {
-                ImplementationException().send(
-                    api,
-                    file,
-                    expression,
-                    "Assignment not implemented for any recipient but identifier yet"
-                )
-            }
-        }
+        // The checker only allows writes to mutable local names.
+        val target = expression.left as IdentifierExpression
+        expression.right.accept(this)
+        coerce(expression.right.realType, target.realType)
+        functionStack.peek().store(target.identifier.source)
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает некорректное выражение. Возвращает пустой результат, так как такое выражение не должно встречаться на этапе генерации кода.
-     * @param expression Некорректное выражение
-     * @return Пустой Optional
-     */
     override fun visitBad(expression: BadExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для бинарных операций, включая арифметические, сравнения, логические операции и конкатенацию строк.
-     * Для строк используется StringBuilder, для логических операций - short-circuit evaluation.
-     * @param expression Бинарное выражение
-     * @return Пустой Optional
-     */
     override fun visitBinaryExpr(expression: BinaryExpression): Optional<ClassWriter> {
-        val funcType = functionStack.peek()
-        val ga = funcType.ga
-        val left = expression.left
-        val right = expression.right
-        if (expression.realType == BuiltInType.STRING) {
-            ga!!.visitTypeInsn(Opcodes.NEW, "java/lang/StringBuilder")
-            ga.visitInsn(Opcodes.DUP)
-            ga.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/StringBuilder", Init, "()V", false)
-
-            expression.left.accept(this)
-
-            val leftExprDescriptor = expression.left.realType.descriptor
-            var descriptor = "($leftExprDescriptor)Ljava/lang/StringBuilder;"
-            ga.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", descriptor, false)
-
-            expression.right.accept(this)
-
-            val rightExprDescriptor: String = expression.right.realType.descriptor!!
-            descriptor = "($rightExprDescriptor)Ljava/lang/StringBuilder;"
-            ga.visitMethodInsn(Opcodes.INVOKEVIRTUAL, "java/lang/StringBuilder", "append", descriptor, false)
-            ga.visitMethodInsn(
-                Opcodes.INVOKEVIRTUAL,
-                "java/lang/StringBuilder",
-                "toString",
-                "()Ljava/lang/String;",
-                false
-            )
-        } else {
-            when (expression.operator.type) {
-                TokenType.AND -> {
-                    val falseLabel = Label()
-                    val successLabel = Label()
-
-                    left.accept(this)
-                    ga!!.ifZCmp(GeneratorAdapter.EQ, falseLabel)
-
-                    right.accept(this)
-                    ga.ifZCmp(GeneratorAdapter.EQ, falseLabel)
-                    ga.push(true)
-                    ga.goTo(successLabel)
-
-                    ga.mark(falseLabel)
-                    ga.push(false)
-
-                    ga.mark(successLabel)
-                }
-
-                TokenType.OR -> {
-                    val falseLabel = Label()
-                    val successLabel = Label()
-                    val endLabel = Label()
-
-                    left.accept(this)
-                    ga!!.ifZCmp(GeneratorAdapter.NE, successLabel)
-
-                    right.accept(this)
-                    ga.ifZCmp(GeneratorAdapter.NE, successLabel)
-                    ga.goTo(falseLabel)
-
-                    ga.mark(successLabel)
-                    ga.push(true)
-                    ga.goTo(endLabel)
-
-                    ga.mark(falseLabel)
-                    ga.push(false)
-
-                    ga.mark(endLabel)
-                }
-
-                TokenType.XOR -> {
-                    left.accept(this)
-                    right.accept(this)
-                    ga!!.visitInsn(Opcodes.IXOR)
-                }
-
-                TokenType.EQUAL, TokenType.NOTEQUAL, TokenType.LT, TokenType.GT, TokenType.LE, TokenType.GE -> {
-                    val cmpType: Type? = castAndAccept(ga!!, left, right, this)
-
-                    val endLabel = Label()
-                    val falseLabel = Label()
-
-                    val opcode = when (expression.operator.type) {
-                        TokenType.EQUAL -> GeneratorAdapter.NE
-                        TokenType.NOTEQUAL -> GeneratorAdapter.EQ
-                        TokenType.LT -> GeneratorAdapter.GE
-                        TokenType.GT -> GeneratorAdapter.LE
-                        TokenType.LE -> GeneratorAdapter.GT
-                        TokenType.GE -> GeneratorAdapter.LT
-                        else -> throw IllegalStateException("Unexpected value: " + expression.operator.type)
-                    }
-                    ga.ifCmp(cmpType, opcode, falseLabel)
-                    ga.push(true)
-                    ga.goTo(endLabel)
-
-                    ga.mark(falseLabel)
-                    ga.push(false)
-                    ga.mark(endLabel)
-                }
-
-                TokenType.MOD -> {
-                    val cmpType: Type? = castAndAccept(ga!!, left, right, this)
-
-                    if (cmpType === Type.DOUBLE_TYPE) {
-                        ga.visitInsn(Opcodes.DREM)
-                    } else if (cmpType === Type.INT_TYPE || cmpType === Type.CHAR_TYPE) {
-                        ga.visitInsn(Opcodes.IREM)
-                    } else if (cmpType === Type.FLOAT_TYPE) {
-                        ga.visitInsn(Opcodes.FREM)
-                    }
-                }
-
-                TokenType.POW -> {
-                    castAndAccept(ga!!, left, right, this)
-                    ga.visitMethodInsn(
-                        Opcodes.INVOKESTATIC, "java/lang/Math", "pow", "(DD)D", false
-                    )
-                    ga.visitInsn(Opcodes.D2I)
-                }
-
-                TokenType.ADD, TokenType.SUB, TokenType.MUL, TokenType.DIV -> arithmetic(
-                    ga!!,
-                    left,
-                    right,
-                    expression.operator,
-                    expression.realType,
-                    this
-                )
-
-                else -> {}
+        val ga = generator
+        val op = expression.operator.type
+        when {
+            op == TokenType.AND || op == TokenType.OR -> {
+                val done = ga.newLabel()
+                expression.left.accept(this)
+                ga.dup()
+                ga.ifZCmp(if (op == TokenType.AND) GeneratorAdapter.EQ else GeneratorAdapter.NE, done)
+                ga.pop()
+                expression.right.accept(this)
+                ga.mark(done)
             }
+            expression.realType == PrimitiveType.STRING -> emitConcatenation(ga, expression)
+            else -> emitBinaryOperation(ga, expression)
         }
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает блок операторов, посещая каждый оператор в блоке последовательно.
-     * @param statement Блок операторов
-     * @return Пустой Optional
-     */
+    private fun emitConcatenation(ga: GeneratorAdapter, expression: BinaryExpression) {
+        val builder = Type.getType(StringBuilder::class.java)
+        ga.newInstance(builder)
+        ga.dup()
+        ga.invokeConstructor(builder, Method(Init, "()V"))
+        for (part in listOf(expression.left, expression.right)) {
+            part.accept(this)
+            val argument = Type.getType(part.realType.descriptor)
+            ga.invokeVirtual(builder, Method("append", builder, arrayOf(argument)))
+        }
+        ga.invokeVirtual(builder, Method("toString", "()Ljava/lang/String;"))
+    }
+
+    private fun emitBinaryOperation(ga: GeneratorAdapter, expression: BinaryExpression) {
+        val op = expression.operator.type
+        val left = expression.left.resolvedType<PrimitiveType>()
+        val right = expression.right.resolvedType<PrimitiveType>()
+        val target = when {
+            op == TokenType.POW -> PrimitiveType.DOUBLE
+            left.isNumeric -> BinaryRules.promote(left, right)
+            else -> left
+        }
+        expression.left.accept(this)
+        JvmPrimitives.convert(ga, left, target)
+        expression.right.accept(this)
+        JvmPrimitives.convert(ga, right, target)
+
+        val type = Type.getType(target.descriptor)
+        when (op) {
+            TokenType.ADD -> ga.math(GeneratorAdapter.ADD, type)
+            TokenType.SUB -> ga.math(GeneratorAdapter.SUB, type)
+            TokenType.MUL -> ga.math(GeneratorAdapter.MUL, type)
+            TokenType.DIV -> ga.math(GeneratorAdapter.DIV, type)
+            TokenType.MOD -> ga.math(GeneratorAdapter.REM, type)
+            TokenType.XOR -> ga.math(GeneratorAdapter.XOR, type)
+            TokenType.POW -> {
+                ga.invokeStatic(Type.getType(Math::class.java), Method("pow", "(DD)D"))
+                JvmPrimitives.convert(ga, target, left)
+            }
+            else -> emitComparison(ga, op, type)
+        }
+        if (expression.realType == PrimitiveType.CHAR) ga.visitInsn(Opcodes.I2C)
+    }
+
+    private fun emitComparison(ga: GeneratorAdapter, op: TokenType, type: Type) {
+        val condition = when (op) {
+            TokenType.EQUAL -> GeneratorAdapter.EQ
+            TokenType.NOTEQUAL -> GeneratorAdapter.NE
+            TokenType.LT -> GeneratorAdapter.LT
+            TokenType.GT -> GeneratorAdapter.GT
+            TokenType.LE -> GeneratorAdapter.LE
+            TokenType.GE -> GeneratorAdapter.GE
+            else -> error("Expected comparison, got $op")
+        }
+        val matched = ga.newLabel()
+        val done = ga.newLabel()
+        ga.ifCmp(type, condition, matched)
+        ga.push(false)
+        ga.goTo(done)
+        ga.mark(matched)
+        ga.push(true)
+        ga.mark(done)
+    }
+
     override fun visitBlockStmt(statement: BlockStatement): Optional<ClassWriter> {
         val previous = currentContext
         currentContext = statement.context
-        statement.statements.filterNotNull().forEach {
-            it.accept(this)
+        try {
+            for (child in statement.statements.filterNotNull()) child.accept(this)
+        } finally {
+            currentContext = previous
         }
-        currentContext = previous
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для вызова функции или создания экземпляра структуры.
-     * Обрабатывает как встроенные (glue) функции, так и пользовательские, включая специализацию дженериков.
-     * @param expression Выражение вызова
-     * @return Пустой Optional
-     */
     override fun visitCall(expression: CallExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         val callee = expression.item.realType
         when (callee) {
             is ConstructorType -> emitAdt(expression.resolvedType<AdtType>(), callee.variant, expression.arguments)
             is DefType -> {
-                for ((index, parameter) in callee.parameters.withIndex()) {
-                    val arg = expression.arguments[index]
-                    val substitutions =
-                        callee.generics.mapIndexed { i, name ->
-                            GenericType(name, callee.declarationId, i)
-                        }
-                            .associateWith {
-                                expression.specialization[it.key] ?: it
-                            }
-                    val expected = TypeSubstitution.apply(parameter.second, substitutions)
-                    arg.accept(this)
-                    coerce(arg.realType, expected)
-                    if (parameter.second is GenericType) {
-                        box(expected)
-                    }
+                val parameters = callee.parameterTypes(expression.specialization)
+                for ((index, argument) in expression.arguments.withIndex()) {
+                    val expected = parameters[index]
+                    argument.accept(this)
+                    coerce(argument.realType, expected)
+                    if (callee.parameters[index].second is TypeParameter) box(expected)
                 }
-                if (callee.hasGenerics() && (!callee.glue || callee.reifiedNative)) {
-                    emitTags(callee.generics.map {
-                        expression.specialization.getValue(
-                            it
-                        )
-                    })
+                if (callee.takesTypeTags) {
+                    emitTags(callee.generics.map(expression.specialization::getValue))
                 }
-                val owner =
-                    if (callee.glue) callee.owner!! else callee.external?.fullRelativePath ?: source.fullRelativePath
-                val name = if (callee.glue) (if (callee.isPrefixed) "_" else "") + callee.name else "_" + callee.name
-                ga.invokeStatic(Type.getObjectType(owner), Method(name, functionDescriptor(callee)))
-                if (callee.returnType is GenericType) {
+                val method = Method(callee.methodName, functionDescriptor(callee))
+                ga.invokeStatic(Type.getObjectType(callee.owner), method)
+                if (callee.returnType is TypeParameter) {
                     fromObject(expression.realType)
                 }
-                if (callee.returnType === BuiltInType.VOID || callee.returnType === UnitType) {
+                if (callee.returnType === PrimitiveType.UNIT) {
                     visitUnit(
                         UnitExpression(
                             expression.position!!
                         )
                     )
                 }
-                if (callee.returnType === NeverType) {
+                if (callee.returnType === PrimitiveType.NEVER) {
                     ga.visitInsn(Opcodes.ACONST_NULL)
                     ga.throwException()
                 }
@@ -728,11 +561,11 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                     }
                 }
                 ga.invokeInterface(Type.getType(callee.descriptor), Method("apply", callee.erasedApplyDescriptor()))
-                if (callee.returnType === NeverType) {
+                if (callee.returnType === PrimitiveType.NEVER) {
                     ga.pop()
                     ga.visitInsn(Opcodes.ACONST_NULL)
                     ga.throwException()
-                } else if (callee.returnType === BuiltInType.VOID || callee.returnType === UnitType) {
+                } else if (callee.returnType === PrimitiveType.UNIT) {
                     ga.pop()
                     visitUnit(UnitExpression(expression.position!!))
                 } else {
@@ -750,7 +583,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                     val expected = type.parameters[index].second
                     arg.accept(this)
                     coerce(arg.realType, expected)
-                    if (parameter.second is GenericType) {
+                    if (parameter.second is TypeParameter) {
                         box(expected)
                     }
                 }
@@ -759,7 +592,7 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                 }
                 val descriptor =
                     raw.parameters.joinToString("") {
-                        it.second.descriptor!!
+                        it.second.descriptor
                     } + if (raw.hasGenerics()) "Ljava/lang/String;" else ""
                 ga.invokeConstructor(Type.getType(raw.descriptor), Method("<init>", "($descriptor)V"))
             }
@@ -769,22 +602,12 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает пустое выражение. Не генерирует байт-код.
-     * @param expression Пустое выражение
-     * @return Пустой Optional
-     */
     override fun visitEmpty(expression: EmptyExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Генерирует пустой неизменяемый список с тегом типа элементов.
-     * @param expression Выражение пустого списка
-     * @return Пустой Optional
-     */
     override fun visitEmptyList(expression: EmptyListExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         ga.newInstance(ListWrapperType)
         ga.dup()
         emitTag(TypeTags.expression(expression.elementType))
@@ -792,32 +615,17 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает объявление перечисления. В данный момент не реализовано.
-     * @param statement Оператор перечисления
-     * @return Выбрасывает NotImplementedException
-     */
     override fun visitEnum(statement: EnumStatement): Optional<ClassWriter> = Optional.empty()
 
-    /**
-     * Обрабатывает экспорт оператора, посещая внутренний оператор.
-     * @param statement Оператор экспорта
-     * @return Результат посещения внутреннего оператора
-     */
     override fun visitExport(statement: ExportStatement): Optional<ClassWriter> {
         return statement.stmt.accept(this)
     }
 
-    /**
-     * Генерирует байт-код для выражения, используемого как оператор.
-     * @param statement Оператор выражения
-     * @return Пустой Optional
-     */
     override fun visitExpressionStmt(statement: ExpressionStatement): Optional<ClassWriter> {
         statement.expression.accept(this)
         val type = statement.expression.realType
-        if (statement.expression !is AssignExpression && type !is UnknownType && type != BuiltInType.VOID && type !== NeverType) {
-            val ga = functionStack.peek().ga!!
+        if (statement.expression !is AssignExpression && type !is UnresolvedType && type !== PrimitiveType.NEVER) {
+            val ga = generator
             if (Type.getType(type.descriptor).size == 2) {
                 ga.pop2()
             } else {
@@ -827,132 +635,93 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для цикла for. Поддерживает итерацию по идентификатору или вызову, возвращающему итератор.
-     * @param statement Оператор цикла for
-     * @return Пустой Optional
-     */
     override fun visitFor(statement: ForStatement): Optional<ClassWriter> {
-        val funcType = functionStack.peek()
-        val ga = functionStack.peek().ga
-        currentContext = statement.block.context
-        val startLabel = Label()
-        val endLabel = Label()
+        val method = functionStack.peek()
+        val ga = method.ga
+        val startLabel = ga.newLabel()
+        val endLabel = ga.newLabel()
 
         // Evaluate the iterable once and keep a distinct iterator for every loop.
         statement.expression.accept(this)
-        if (statement.expression.realType === BuiltInType.STRING) {
-            ga!!.invokeStatic(
+        if (statement.expression.realType === PrimitiveType.STRING) {
+            ga.invokeStatic(
                 Type.getType(DataIterables::class.java),
                 Method("characters", "(Ljava/lang/String;)Ljava/lang/Iterable;")
             )
             ga.invokeInterface(Type.getType(Iterable::class.java), Method("iterator", "()Ljava/util/Iterator;"))
         }
         if (statement.expression.realType is ListType) {
-            ga!!.checkCast(ListWrapperType)
+            ga.checkCast(ListWrapperType)
             ga.invokeVirtual(ListWrapperType, Method("iterator", "()Ljava/util/Iterator;"))
         }
-        val iteratorIndex = ga!!.newLocal(IteratorType)
+        val iteratorIndex = ga.newLocal(IteratorType)
         ga.storeLocal(iteratorIndex, IteratorType)
         ga.mark(startLabel)
         ga.loadLocal(iteratorIndex, IteratorType)
         ga.invokeInterface(IteratorType, Method("hasNext", "()Z"))
-        ga.visitJumpInsn(Opcodes.IFEQ, endLabel)
+        ga.ifZCmp(GeneratorAdapter.EQ, endLabel)
         ga.loadLocal(iteratorIndex, IteratorType)
         ga.invokeInterface(IteratorType, Method("next", "()Ljava/lang/Object;"))
 
         val elementType = when (val exprType = statement.expression.realType) {
-            BuiltInType.STRING -> BuiltInType.CHAR
-            is ListType -> exprType.contentType
-            else -> BuiltInType.INT
+            PrimitiveType.STRING -> PrimitiveType.CHAR
+            is ListType -> exprType.element
+            else -> PrimitiveType.INT
         }
-        if (elementType is BuiltInType) {
-            elementType.doUnboxing(ga)
-        } else {
-            ga.checkCast(Type.getType(elementType.descriptor))
-        }
-        statement.localExprIndex = ga.newLocal(Type.getType(elementType.descriptor))
-        funcType.localMap[statement.name.source] = statement.localExprIndex
-        ga.storeLocal(statement.localExprIndex, Type.getType(elementType.descriptor))
-
+        fromObject(elementType)
+        val name = statement.name.source
+        val previous = method.localMap[name]
+        statement.localExprIndex = method.declare(name, Type.getType(elementType.descriptor))
         statement.block.accept(this)
-
+        if (previous == null) method.localMap.remove(name) else method.localMap[name] = previous
         ga.goTo(startLabel)
         ga.mark(endLabel)
-        currentContext = currentContext!!.parent
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для объявления функции, включая специализации для дженериков.
-     * Создает метод в текущем ClassWriter с соответствующим дескриптором и генерирует тело функции.
-     * @param statement Оператор объявления функции
-     * @return Пустой Optional
-     */
     override fun visitFunctionStmt(statement: DefStatement): Optional<ClassWriter> {
-        val function = statement.functionType!!
-        functionStack.push(function)
-        val descriptor = if (function.name == "main") "([Ljava/lang/String;)V" else functionDescriptor(function)
-        val name = if (function.name == "main") "main" else "_" + function.name
-        val access = Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC
-        val method = cw.visitMethod(access, name, descriptor, null, null)
-        val generator = GeneratorAdapter(method, access, name, descriptor)
-        function.ga = generator
-        function.localMap.clear()
-        function.argMap.clear()
-        function.parameters.forEachIndexed { index, p ->
-            function.argMap[p.first] = index
+        val function = requireNotNull(statement.functionType)
+        val method = if (function.name == "main") {
+            Method("main", "([Ljava/lang/String;)V")
+        } else {
+            Method(function.methodName, functionDescriptor(function))
         }
-        val previous = currentContext
-        val body = statement.body!!
-        currentContext = body.context
-        body.accept(this)
-        generator.endMethod()
-        currentContext = previous
-        functionStack.pop()
+        val generator = GeneratorAdapter(PublicStatic, method, null, null, cw)
+        val context = MethodContext(generator, function.parameters, function.generics, function.returnType)
+        emitBody(context, requireNotNull(statement.body))
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает группирующее выражение, посещая внутреннее выражение.
-     * @param expression Группирующее выражение
-     * @return Пустой Optional
-     */
+    private fun emitBody(method: MethodContext, body: BlockStatement, prepare: () -> Unit = {}) {
+        functionStack.push(method)
+        try {
+            prepare()
+            body.accept(this)
+            method.ga.endMethod()
+        } finally {
+            functionStack.pop()
+        }
+    }
+
     override fun visitGroupingExpr(expression: GroupingExpression): Optional<ClassWriter> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для загрузки значения идентификатора из локальной переменной или аргумента метода.
-     * @param expression Выражение идентификатора
-     * @return Пустой Optional
-     */
     override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<ClassWriter> {
         val function = functionStack.peek()
-        val ga = function.ga!!
         val name = expression.identifier.source
         val declaration = currentContext!!.getVariable(name)
         if (declaration is ConstructorType && declaration.variant.fields.isEmpty()) {
             emitAdt(expression.resolvedType<AdtType>(), declaration.variant, emptyList())
             return Optional.empty()
         }
-        val local = function.localMap[name]
-        if (local != null) {
-            ga.loadLocal(local)
-        } else {
-            ga.loadArg(function.argMap[name] ?: error("Missing checked local $name"))
-        }
+        function.load(name)
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для условного оператора if, включая ветку else если она присутствует.
-     * @param statement Оператор if
-     * @return Пустой Optional
-     */
     override fun visitIf(statement: IfStatement): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         val end = Label()
         val otherwise = Label()
         val previous = currentContext
@@ -967,24 +736,14 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает оператор использования (use). Не требует генерации байт-кода.
-     * @param statement Оператор use
-     * @return Пустой Optional
-     */
     override fun visitUse(statement: UseStatement): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Генерирует Option-доступ к списку или прежний доступ к односимвольной строке.
-     * @param expression Выражение доступа по индексу
-     * @return Пустой Optional
-     */
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         expression.left.accept(this)
-        if (expression.left.realType == BuiltInType.STRING) {
+        if (expression.left.realType == PrimitiveType.STRING) {
             expression.right.accept(this)
             ga.dup()
             ga.push(1)
@@ -1000,57 +759,36 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для литералов встроенных типов (int, float, double, boolean, string).
-     * @param expression Выражение литерала
-     * @return Пустой Optional
-     */
     override fun visitLiteralExpr(expression: LiteralExpression): Optional<ClassWriter> {
-        if (expression.realType is BuiltInType) {
-            val transformed =
-                TypeResolver.getValueFromString(expression.literal.source, getFromToken(expression.literal.type)!!)
-            val ga = functionStack.peek().ga
-            when (expression.realType) {
-                BuiltInType.CHAR -> ga!!.push((transformed as Char).code)
-                BuiltInType.INT -> ga!!.push(transformed as Int)
-                BuiltInType.FLOAT -> ga!!.push(transformed as Float)
-                BuiltInType.DOUBLE -> ga!!.push(transformed as Double)
-                BuiltInType.BOOLEAN -> ga!!.push(transformed as Boolean)
-                BuiltInType.STRING -> ga!!.push(transformed as String?)
-            }
-        } else {
-            ImplementationException().send(
-                api,
-                source.sourceFile,
-                expression,
-                "This should never happen. All literals should be builtin, for now."
-            )
+        val ga = generator
+        when (val value = Literals.decode(expression.literal)) {
+            is Char -> ga.push(value.code)
+            is Int -> ga.push(value)
+            is Float -> ga.push(value)
+            is Double -> ga.push(value)
+            is Boolean -> ga.push(value)
+            is String -> ga.push(value)
+            else -> error("Unsupported literal $value")
         }
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для создания списка литералов с помощью ListWrapper.
-     * Каждый элемент добавляется через метод add ArrayList.
-     * @param expression Выражение списка литералов
-     * @return Пустой Optional
-     */
     override fun visitLiteralList(expression: LiteralListExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         ga.newInstance(ListWrapperType)
         ga.dup()
-        ga.newInstance(ArrayListType)
-        ga.dup()
-        ga.invokeConstructor(ArrayListType, Method(Init, "()V"))
         val content = expression.elementType
-        for (entry in expression.entries) {
+        ga.push(expression.entries.size)
+        ga.newArray(ObjectType)
+        for ((index, entry) in expression.entries.withIndex()) {
             ga.dup()
+            ga.push(index)
             entry.accept(this)
             coerce(entry.realType, content)
             box(content)
-            ga.invokeVirtual(ArrayListType, Method("add", "(Ljava/lang/Object;)Z"))
-            ga.pop()
+            ga.arrayStore(ObjectType)
         }
+        ga.invokeStatic(Type.getType(Arrays::class.java), Method("asList", "([Ljava/lang/Object;)Ljava/util/List;"))
         emitTag(TypeTags.expression(content))
         ga.invokeConstructor(ListWrapperType, Method(Init, "(Ljava/util/Collection;Ljava/lang/String;)V"))
         return Optional.empty()
@@ -1058,98 +796,53 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
 
     /**
      * Генерирует байт-код для оператора match, преобразуя его в последовательность проверок instanceof и условных переходов.
-     * Поддерживает сопоставление с типами ListType, BuiltInType и StructType.
+     * Поддерживает сопоставление с типами ListType, PrimitiveType и StructType.
      * @param statement Оператор match
      * @return Пустой Optional
      */
 
-
-    /**
-     * Обрабатывает доступ к модулю. Не требует генерации байт-кода.
-     * @param expression Выражение доступа к модулю
-     * @return Пустой Optional
-     */
     override fun visitModuleAccess(expression: ModuleAccessExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает оператор параметра. В данный момент не реализовано.
-     * @param statement Оператор параметра
-     * @return Выбрасывает NotImplementedException
-     */
     override fun visitParameterStmt(statement: ParameterStatement): Optional<ClassWriter> {
         throw NotImplementedException("method not implemented")
     }
 
-    /**
-     * Генерирует байт-код для постфиксных операций (инкремент/декремент) над переменными встроенных типов.
-     * @param expression Постфиксное выражение
-     * @return Пустой Optional
-     */
     override fun visitPostfixExpr(expression: PostfixExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         expression.expression.accept(this)
-        val type = expression.realType
-        if (type is BuiltInType) {
-            if (Type.getType(type.descriptor).size == 2) {
-                ga.dup2()
-            } else {
-                ga.dup()
-            }
-            type.pushOne(ga)
-            val op: Int = when (expression.operator.type) {
-                TokenType.PLUSPLUS -> type.addOpcode
-                TokenType.MINUSMINUS -> type.subtractOpcode
-                else -> throw IllegalStateException("Unexpected value: " + expression.operator.type)
-            }
-
-            ga.visitInsn(op)
-            if (expression.expression is IdentifierExpression) {
-                val function = functionStack.peek()
-                val name = expression.expression.identifier.source
-                val local = function.localMap[name]
-                if (local != null) {
-                    ga.storeLocal(local)
-                } else {
-                    ga.storeArg(function.argMap[name]!!)
-                }
-            }
-        } else {
-            exit("postfix only works with builtin types", 49)
-        }
+        val type = expression.resolvedType<PrimitiveType>()
+        val operand = Type.getType(type.descriptor)
+        if (operand.size == 2) ga.dup2() else ga.dup()
+        JvmPrimitives.pushOne(ga, type)
+        val increment = expression.operator.type == TokenType.PLUSPLUS
+        ga.math(if (increment) GeneratorAdapter.ADD else GeneratorAdapter.SUB, operand)
+        if (type == PrimitiveType.CHAR) ga.visitInsn(Opcodes.I2C)
+        val target = expression.expression as IdentifierExpression
+        functionStack.peek().store(target.identifier.source)
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для унарного минуса и логического отрицания.
-     * @param expression Префиксное выражение
-     * @return Пустой Optional
-     */
     override fun visitPrefix(expression: PrefixExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga
+        val ga = generator
 
         expression.right.accept(this)
 
         val t = expression.right.realType
-        if (expression.operator.type == TokenType.SUB && t is BuiltInType) {
-            ga!!.visitInsn(t.negOpcode)
+        if (expression.operator.type == TokenType.SUB && t is PrimitiveType) {
+            ga.math(GeneratorAdapter.NEG, Type.getType(t.descriptor))
             expression.realType = t
         }
         if (expression.operator.type == TokenType.NOT) {
-            ga!!.not()
+            ga.not()
         }
 
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для доступа к полям объекта, включая поддержку монотипизированных структур.
-     * @param expression Выражение доступа к свойству
-     * @return Пустой Optional
-     */
     override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<ClassWriter> {
-        val ga = functionStack.peek().ga!!
+        val ga = generator
         expression.expression.accept(this)
         for (index in expression.identifiers.indices) {
             val type = expression.ownerTypeAt(index)
@@ -1162,16 +855,11 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                 it.first == name
             })
             ga.invokeInterface(Type.getType(IxDataValue::class.java), Method("ixField", "(I)Ljava/lang/Object;"))
-            fromObject(expression.typeChain[index + 1]!!)
+            fromObject(expression.typeChain[index + 1])
         }
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает лямбда-выражение. В данный момент не реализовано.
-     * @param expression Лямбда-выражение
-     * @return Пустой Optional
-     */
     override fun visitLambda(expression: LambdaExpression): Optional<ClassWriter> {
         val lambdaType = expression.lambdaType
         val outer = functionStack.peek()
@@ -1181,67 +869,46 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         val generic = outer.generics.toMutableList()
         val hidden = if (generic.isEmpty()) "" else "[Ljava/lang/String;"
         val variadic = lambdaType.parameters.size > 4
-        val unit = lambdaType.returnType === BuiltInType.VOID || lambdaType.returnType === UnitType
-        val physicalResult = if (unit || variadic) BuiltInType.ANY else lambdaType.returnType
+        val unit = lambdaType.returnType === PrimitiveType.UNIT
+        val physicalResult = if (unit || variadic) PrimitiveType.ANY else lambdaType.returnType
         val captureDescriptor = captures.joinToString("") {
-            it.second.descriptor!!
+            it.second.descriptor
         } + hidden
         val formalDescriptor =
             if (variadic) "[Ljava/lang/Object;" else lambdaType.parameters.joinToString("") {
-                it.second.descriptor!!
+                it.second.descriptor
             }
         val descriptor = "($captureDescriptor$formalDescriptor)${physicalResult.descriptor}"
         val access = Opcodes.ACC_PRIVATE or Opcodes.ACC_STATIC or Opcodes.ACC_SYNTHETIC
         val method = cw.visitMethod(access, methodName, descriptor, null, null)
-        val physicalParameters =
-            (captures + (if (generic.isEmpty()) emptyList() else listOf("__ixTypes" to ExternalType(Array<String>::class.java))) +
-                    if (variadic) emptyList() else lambdaType.parameters).toMutableList()
-        val implementation = DefType(methodName, physicalParameters, generic)
-        implementation.returnType = physicalResult
-        implementation.bridgeVoidToObject = unit
-        if (generic.isNotEmpty()) {
-            implementation.reifiedArgumentIndex = captures.size
+        val physicalParameters = buildList {
+            addAll(captures)
+            if (generic.isNotEmpty()) add("__ixTypes" to ExternalType(Array<String>::class.java.name))
+            if (!variadic) addAll(lambdaType.parameters)
         }
         val generator = GeneratorAdapter(method, access, methodName, descriptor)
-        implementation.ga = generator
-        physicalParameters.forEachIndexed { index, parameter ->
-            implementation.argMap[parameter.first] = index
-        }
-        functionStack.push(implementation)
-        val previous = currentContext
-        currentContext = expression.body.context
-        if (variadic) {
-            val arrayIndex = captures.size + if (generic.isEmpty()) 0 else 1
-            for ((index, parameter) in lambdaType.parameters.withIndex()) {
-                generator.loadArg(arrayIndex)
-                generator.push(index)
-                generator.arrayLoad(ObjectType)
-                fromObject(parameter.second)
-                val local = generator.newLocal(Type.getType(parameter.second.descriptor))
-                generator.storeLocal(local)
-                implementation.localMap[parameter.first] = local
+        val implementation = MethodContext(
+            generator, physicalParameters, generic, physicalResult,
+            tagArgument = captures.size,
+            bridgeVoidToObject = unit
+        )
+        emitBody(implementation, expression.body) {
+            if (variadic) {
+                val arrayIndex = physicalParameters.size
+                for ((index, parameter) in lambdaType.parameters.withIndex()) {
+                    generator.loadArg(arrayIndex)
+                    generator.push(index)
+                    generator.arrayLoad(ObjectType)
+                    fromObject(parameter.second)
+                    implementation.declare(parameter.first, Type.getType(parameter.second.descriptor))
+                }
             }
         }
-        expression.body.accept(this)
-        generator.endMethod()
-        currentContext = previous
-        functionStack.pop()
-        for ((name, type) in captures) {
-            val reference = IdentifierExpression(
-                expression.position,
-                com.kingmang.ixion.lexer.Token(
-                    TokenType.IDENTIFIER,
-                    expression.position!!.line,
-                    expression.position.col,
-                    name
-                )
-            )
-            reference.realType = type
-            reference.accept(this)
-        }
-        val outerGenerator = outer.ga!!
+
+        for ((name, _) in captures) outer.load(name)
+        val outerGenerator = outer.ga
         if (generic.isNotEmpty()) {
-            outerGenerator.loadArg(tagArgument(outer))
+            outerGenerator.loadArg(outer.tagArgument)
         }
         val bootstrap = Handle(
             Opcodes.H_INVOKESTATIC,
@@ -1269,30 +936,20 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Обрабатывает доступ к перечислению. В данный момент не реализовано.
-     * @param expression Выражение доступа к перечислению
-     * @return Пустой Optional
-     */
     override fun visitEnumAccess(expression: EnumAccessExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для оператора return, включая упаковку примитивных значений для функций с UnionType.
-     * @param statement Оператор return
-     * @return Пустой Optional
-     */
     override fun visitReturnStmt(statement: ReturnStatement): Optional<ClassWriter> {
         val function = functionStack.peek()
-        val ga = function.ga!!
+        val ga = function.ga
         if (statement.expression !is EmptyExpression) {
             statement.expression!!.accept(this)
             coerce(statement.expression.realType, function.returnType)
-            if (function.returnType === UnitType) {
+            if (function.returnType === PrimitiveType.UNIT) {
                 ga.pop()
             }
-            ga.visitInsn(JvmTypeLayout.result(SemanticTypes.of(function.returnType)).returnOpcode)
+            ga.visitInsn(JvmTypeLayout.result(function.returnType.identity).returnOpcode)
         } else if (function.bridgeVoidToObject) {
             ga.visitInsn(Opcodes.ACONST_NULL)
             ga.visitInsn(Opcodes.ARETURN)
@@ -1302,11 +959,6 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для объявления структуры: создает внутренний класс с полями, конструктором и методом toString.
-     * @param statement Оператор структуры
-     * @return Optional с ClassWriter внутреннего класса
-     */
     override fun visitStruct(statement: StructStatement): Optional<ClassWriter> {
         val innerCw = ClassWriter(FLAGS)
         val structType = currentContext!!.getVariableTyped<StructType>(statement.name.source)
@@ -1326,17 +978,10 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         cw.visitInnerClass(innerName, source.fullRelativePath, name, innerFlags)
         innerCw.visitInnerClass(innerName, source.fullRelativePath, name, innerFlags)
 
-        val constructorDescriptor = StringBuilder()
-
-        for (pair in structType.parameters) {
-            val type = pair.second
-            val descriptor: String = type.descriptor!!
-            val n = pair.first
-
-            val fieldVisitor = innerCw.visitField(Opcodes.ACC_PRIVATE or Opcodes.ACC_FINAL, n, descriptor, null, null)
-            fieldVisitor.visitEnd()
-
-            constructorDescriptor.append(descriptor)
+        val fields = structType.parameters
+        val fieldAccess = Opcodes.ACC_PRIVATE or Opcodes.ACC_FINAL
+        for ((field, type) in fields) {
+            innerCw.visitField(fieldAccess, field, type.descriptor, null, null).visitEnd()
         }
 
         if (structType.hasGenerics()) {
@@ -1349,23 +994,16 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
             ).visitEnd()
         }
         val tagDescriptor = if (structType.hasGenerics()) "Ljava/lang/String;" else ""
-        var descriptor = "($constructorDescriptor$tagDescriptor)V"
-        val mv = innerCw.visitMethod(Opcodes.ACC_PUBLIC, Init, descriptor, null, null)
-        val ga = GeneratorAdapter(mv, Opcodes.ACC_PUBLIC, Init, descriptor)
-
-        val ownerInternalName = source.fullRelativePath + "$" + name
-
+        val parameters = fields.joinToString("") { it.second.descriptor }
+        val constructor = Method(Init, "($parameters$tagDescriptor)V")
+        val ga = GeneratorAdapter(Opcodes.ACC_PUBLIC, constructor, null, null, innerCw)
+        val owner = Type.getObjectType(innerName)
         ga.loadThis()
         ga.invokeConstructor(ObjectType, Method(Init, "()V"))
-
-        for (i in structType.parameters.indices) {
-            val type = structType.parameters[i].second
-            descriptor = type.descriptor!!
-            val n = structType.parameters[i].first
-            ga.visitVarInsn(Opcodes.ALOAD, 0)
-            ga.loadArg(i)
-
-            ga.visitFieldInsn(Opcodes.PUTFIELD, ownerInternalName, n, descriptor)
+        fields.forEachIndexed { index, (field, type) ->
+            ga.loadThis()
+            ga.loadArg(index)
+            ga.putField(owner, field, Type.getType(type.descriptor))
         }
 
         if (structType.hasGenerics()) {
@@ -1404,8 +1042,8 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
                 fieldName,
                 Type.getType(fieldType.descriptor)
             )
-            if (fieldType is BuiltInType) {
-                fieldType.doBoxing(fieldGa)
+            if (fieldType is PrimitiveType) {
+                JvmPrimitives.box(fieldGa, fieldType)
             }
             fieldGa.returnValue()
             fieldGa.mark(next)
@@ -1413,49 +1051,27 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         fieldGa.throwException(Type.getType(IndexOutOfBoundsException::class.java), "Invalid product field")
         fieldGa.endMethod()
 
-        BytecodeGenerator.addToString(innerCw, structType, constructorDescriptor.toString(), ownerInternalName)
+        BytecodeGenerator.addToString(innerCw, structType, owner)
 
         this.structWriters[structType] = innerCw
 
         return Optional.of(innerCw)
     }
 
-    /**
-     * Обрабатывает оператор типа. В данный момент не реализовано.
-     * @param statement Оператор типа
-     * @return Выбрасывает NotImplementedException
-     */
     override fun visitTypeAlias(statement: TypeStatement): Optional<ClassWriter> {
         throw NotImplementedException("method not implemented")
     }
 
-    /**
-     * Обрабатывает объявление union-типа. Не требует генерации байт-кода.
-     * @param statement Оператор union-типа
-     * @return Пустой Optional
-     */
     override fun visitUnionType(statement: UnionTypeStatement): Optional<ClassWriter> {
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для объявления переменной: вычисляет значение выражения и сохраняет в локальную переменную.
-     * @param statement Оператор переменной
-     * @return Пустой Optional
-     */
     override fun visitVariable(statement: VariableStatement): Optional<ClassWriter> {
-        val funcType = functionStack.peek()
-
-        val declaredType = currentContext!!.getVariable(statement.identifier())
+        val name = statement.identifier()
+        val type = requireNotNull(currentContext?.getVariable(name))
         statement.expression.accept(this)
-        val type = declaredType!!
         coerce(statement.expression.realType, type)
-
-        val generator = funcType.ga!!
-        val jvmType = Type.getType(type.descriptor)
-        statement.localIndex = generator.newLocal(jvmType)
-        funcType.localMap[statement.identifier()] = statement.localIndex
-        generator.storeLocal(statement.localIndex, jvmType)
+        statement.localIndex = functionStack.peek().declare(name, Type.getType(type.descriptor))
 
         if (statement.expression is PostfixExpression) {
             statement.expression.localIndex = statement.localIndex
@@ -1464,26 +1080,15 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для цикла while с проверкой условия в начале каждой итерации.
-     * @param statement Оператор while
-     * @return Пустой Optional
-     */
     override fun visitWhile(statement: WhileStatement): Optional<ClassWriter> {
-        val funcType = functionStack.peek()
-        val ga = funcType.ga
-        val endLabel = Label()
-        val startLabel = Label()
-
-        ga!!.mark(startLabel)
+        val ga = generator
+        val test = ga.mark()
+        val done = ga.newLabel()
         statement.condition.accept(this)
-
-        currentContext = statement.block.context
-        ga.ifZCmp(GeneratorAdapter.EQ, endLabel)
+        ga.ifZCmp(GeneratorAdapter.EQ, done)
         statement.block.accept(this)
-        ga.goTo(startLabel)
-        ga.mark(endLabel)
-        currentContext = currentContext!!.parent
+        ga.goTo(test)
+        ga.mark(done)
         return Optional.empty()
     }
 
@@ -1493,126 +1098,23 @@ class CodegenVisitor(val api: IxApi, val rootContext: Context?, val source: IxFi
         @JvmStatic
         val CLASS_VERSION: Int = 61
 
-        /**
-         * Приводит два выражения к общему типу и генерирует код для их вычисления.
-         * Используется для операций сравнения и арифметики.
-         * @param ga GeneratorAdapter для генерации байт-кода
-         * @param left Левое выражение
-         * @param right Правое выражение
-         * @param visitor Посетитель для рекурсивного посещения выражений
-         * @return Тип, к которому были приведены выражения
-         */
-        private fun castAndAccept(
-            ga: GeneratorAdapter,
-            left: Expression,
-            right: Expression,
-            visitor: CodegenVisitor
-        ): Type? {
-            val lWide: Int = widenings.getOrDefault(left.resolvedType<BuiltInType>(), -1)!!
-            val rWide: Int = widenings.getOrDefault(right.resolvedType<BuiltInType>(), -1)!!
-            val lType = Type.getType(left.realType.descriptor)
-            val rType = Type.getType(right.realType.descriptor)
-
-            var cmpType = lType
-
-            if (lWide != -1 && rWide != -1) {
-                if (lWide > rWide) {
-                    left.accept(visitor)
-                    right.accept(visitor)
-                    ga.cast(rType, lType)
-                } else if (lWide < rWide) {
-                    left.accept(visitor)
-                    ga.cast(lType, rType)
-                    right.accept(visitor)
-                    cmpType = rType
-                } else {
-                    left.accept(visitor)
-                    right.accept(visitor)
-                }
-            } else {
-                left.accept(visitor)
-                right.accept(visitor)
-            }
-            return cmpType
-        }
-
-        /**
-         * Генерирует байт-код для арифметических операций, включая приведение типов при необходимости.
-         * @param ga GeneratorAdapter для генерации байт-кода
-         * @param left Левое выражение
-         * @param right Правое выражение
-         * @param operator Токен оператора
-         * @param goalType Ожидаемый тип результата
-         * @param visitor Посетитель для рекурсивного посещения выражений
-         */
-        fun arithmetic(
-            ga: GeneratorAdapter,
-            left: Expression,
-            right: Expression,
-            operator: Token,
-            goalType: IxType?,
-            visitor: CodegenVisitor
-        ) {
-            var goalType = goalType
-            if (left.realType == right.realType) {
-                left.accept(visitor)
-                right.accept(visitor)
-            } else {
-                if (left.realType === BuiltInType.INT && right.realType === BuiltInType.FLOAT) {
-                    left.accept(visitor)
-                    ga.visitInsn(Opcodes.I2F)
-                    right.accept(visitor)
-                    goalType = BuiltInType.FLOAT
-                } else if (left.realType === BuiltInType.FLOAT && right.realType === BuiltInType.INT) {
-                    left.accept(visitor)
-                    right.accept(visitor)
-                    ga.visitInsn(Opcodes.I2F)
-                    goalType = BuiltInType.FLOAT
-                } else if (left.realType === BuiltInType.INT && right.realType === BuiltInType.DOUBLE) {
-                    left.accept(visitor)
-                    ga.visitInsn(Opcodes.I2D)
-                    right.accept(visitor)
-                    goalType = BuiltInType.DOUBLE
-                } else if (left.realType === BuiltInType.DOUBLE && right.realType === BuiltInType.INT) {
-                    left.accept(visitor)
-                    right.accept(visitor)
-                    ga.visitInsn(Opcodes.I2D)
-                    goalType = BuiltInType.DOUBLE
-                }
-            }
-            if (goalType is BuiltInType) {
-                val op = when (operator.type) {
-                    TokenType.ADD -> goalType.addOpcode
-                    TokenType.SUB -> goalType.subtractOpcode
-                    TokenType.MUL -> goalType.multiplyOpcode
-                    TokenType.DIV -> goalType.divideOpcode
-                    TokenType.LT, TokenType.GT, TokenType.LE, TokenType.GE -> 0
-                    else -> throw IllegalStateException("Unexpected value: " + operator.type)
-                }
-                ga.visitInsn(op)
-            } else {
-                exit("need a test case here", 452)
-            }
-        }
-
         private fun lambdaInstantiationDescriptor(lambdaType: LambdaType): String {
             val params = lambdaType.parameters.joinToString("") {
                 boxedDescriptor(it.second)
             }
             val returnDescriptor =
-                if (lambdaType.returnType === UnitType) "Ljava/lang/Object;" else boxedDescriptor(lambdaType.returnType)
+                if (lambdaType.returnType === PrimitiveType.UNIT) "Ljava/lang/Object;" else boxedDescriptor(lambdaType.returnType)
             return "($params)$returnDescriptor"
         }
 
-        private fun boxedDescriptor(type: IxType): String {
+        private fun boxedDescriptor(type: LanguageType): String {
             return when (type) {
-                BuiltInType.INT -> "Ljava/lang/Integer;"
-                BuiltInType.FLOAT -> "Ljava/lang/Float;"
-                BuiltInType.DOUBLE -> "Ljava/lang/Double;"
-                BuiltInType.BOOLEAN -> "Ljava/lang/Boolean;"
-                BuiltInType.CHAR -> "Ljava/lang/Character;"
-                BuiltInType.VOID -> "Ljava/lang/Object;"
-                else -> type.descriptor!!
+                PrimitiveType.INT -> "Ljava/lang/Integer;"
+                PrimitiveType.FLOAT -> "Ljava/lang/Float;"
+                PrimitiveType.DOUBLE -> "Ljava/lang/Double;"
+                PrimitiveType.BOOLEAN -> "Ljava/lang/Boolean;"
+                PrimitiveType.CHAR -> "Ljava/lang/Character;"
+                else -> type.descriptor
             }
         }
     }

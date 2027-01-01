@@ -9,20 +9,17 @@ import com.kingmang.ixion.parser.Parser
 
 class IdentifierParser : PrefixParselet {
     override fun parse(parser: Parser, token: Token): Expression {
-        var token = token
         val pos = parser.pos
-
+        val parts = mutableListOf(token.source)
         while (parser.match(TokenType.MODULE)) {
-            val nextToken = parser.consume(TokenType.IDENTIFIER, "Expected identifier after module separator `::`.")
-            token = Token(TokenType.IDENTIFIER, pos.line, pos.col, token.source + "::" + nextToken.source)
+            parts.add(parser.consume(TokenType.IDENTIFIER, "Expected a name after `::`.").source)
         }
-
-        if (parser.peek().type == TokenType.LBRACK && parser.lookAhead(1).type == TokenType.RBRACK) {
+        val name = token.copy(source = parts.joinToString("::"))
+        if (parser.check(TokenType.LBRACK) && parser.lookAhead(1).type == TokenType.RBRACK) {
             parser.consume()
-            parser.consume(TokenType.RBRACK, "Expect ']' to close list constructor.")
-            return EmptyListExpression(pos, token)
+            parser.consume()
+            return EmptyListExpression(pos, name)
         }
-
-        return IdentifierExpression(pos, token)
+        return IdentifierExpression(pos, name)
     }
 }

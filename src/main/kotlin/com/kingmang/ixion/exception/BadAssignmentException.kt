@@ -2,6 +2,6 @@ package com.kingmang.ixion.exception
 
 class BadAssignmentException : IxException(
     1,
-    "Variable `{0}` of type `{1}` cannot accept assignment of type `{2}`.",
-    "Check that both sides of the assignment have the same type."
+    "Binding `{0}` expects `{1}`, but the assigned value has type `{2}`.",
+    "Check the annotation and the expression on the right."
 )

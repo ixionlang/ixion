@@ -4,12 +4,12 @@ import com.kingmang.ixion.Visitor
 import com.kingmang.ixion.ast.Statement
 import com.kingmang.ixion.lexer.LexerImpl
 import com.kingmang.ixion.parser.Parser
-import com.kingmang.ixion.runtime.IxType
-import org.apache.commons.collections4.map.LinkedMap
-import org.apache.commons.io.FilenameUtils
+import com.kingmang.ixion.runtime.DefType
+import com.kingmang.ixion.types.Type
 import java.io.File
 import java.nio.file.Path
-import java.util.function.Function
+import org.apache.commons.collections4.map.LinkedMap
+import org.apache.commons.io.FilenameUtils
 
 class IxFile @JvmOverloads constructor(
     projectRoot: String,
@@ -26,9 +26,9 @@ class IxFile @JvmOverloads constructor(
 
     val isLibrary: Boolean get() = diskFile == null
     val statements: MutableList<Statement>
-    val exports: LinkedMap<String?, IxType?> = LinkedMap<String?, IxType?>()
-    val exportedFunctions: MutableMap<String, List<com.kingmang.ixion.runtime.DefType>> = linkedMapOf()
-    val exportedTypes: MutableMap<String, IxType> = linkedMapOf()
+    val exports: LinkedMap<String?, Type?> = LinkedMap<String?, Type?>()
+    val exportedFunctions: MutableMap<String, List<DefType>> = linkedMapOf()
+    val exportedTypes: MutableMap<String, Type> = linkedMapOf()
     val rootContext: Context = Context()
     val projectRoot: String = FilenameUtils.separatorsToUnix(projectRoot)
 
@@ -45,25 +45,11 @@ class IxFile @JvmOverloads constructor(
     }
 
     fun <R> acceptVisitor(visitor: Visitor<out R>): MutableList<R> {
-        val results: MutableList<R> = ArrayList()
-        for (s in this.statements) {
-            results.add(s.accept(visitor))
-        }
-        return results
+        return statements.mapTo(mutableListOf()) { it.accept(visitor) }
     }
 
     fun addImport(absolute: String?, ixFile: IxFile?) {
-        var absolute = absolute
-        absolute = FilenameUtils.separatorsToUnix(absolute)
-        imports[absolute] = ixFile
-    }
-
-    fun <T : Statement?, R> filter(kind: Class<out T?>, function: Function<in T?, R?>) {
-        for (s in statements) {
-            if (kind.isInstance(s)) {
-                function.apply(kind.cast(s))
-            }
-        }
+        imports[FilenameUtils.separatorsToUnix(absolute)] = ixFile
     }
 
     val fullRelativePath: String

@@ -1,11 +1,11 @@
 package com.kingmang.ixion.modules
 
 import com.kingmang.ixion.exception.Panic
-import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.AdtValue
+import com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper
 import com.kingmang.ixion.runtime.PreludeValues
-import com.kingmang.ixion.runtime.ixfunction.IxFunction2
 import com.kingmang.ixion.runtime.ixfunction.IxFunction1
+import com.kingmang.ixion.runtime.ixfunction.IxFunction2
 import java.util.*
 import java.util.stream.IntStream
 
@@ -29,15 +29,7 @@ object Prelude {
     }
 
     @JvmStatic
-    fun readLine(): String? {
-        val scanner = Scanner(System.`in`)
-        if (scanner.hasNextLine()) {
-            val s = scanner.nextLine()
-            return s
-        }
-        scanner.close()
-        return null
-    }
+    fun readLine(): String? = readlnOrNull()
 
     @JvmStatic
     fun <T> range(start: Int, stop: Int): MutableIterator<Int?> {

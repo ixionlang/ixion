@@ -5,7 +5,6 @@ import com.kingmang.ixion.api.SourceFile
 import com.kingmang.ixion.parser.Node
 import java.io.File
 import java.text.MessageFormat
-import java.util.function.Consumer
 
 abstract class IxException protected constructor(
     val code: Int,
@@ -40,11 +39,8 @@ abstract class IxException protected constructor(
         }
 
         if (ixApi.developmentMode) {
-            val stackTrace = Thread.currentThread().stackTrace[2]
-            val sourceLineNumber = stackTrace.lineNumber
-            val sourceLocation = "${stackTrace.className}:${stackTrace.methodName}"
-            val logSource = "\nLogged from $sourceLocation@$sourceLineNumber\n"
-            buffer.append(logSource)
+            val caller = Throwable().stackTrace[1]
+            buffer.append("\nReported by ").append(caller).append('\n')
         }
 
         ixApi.errorData!!.add(Data(code, buffer.toString(), pos.line, pos.col))
@@ -61,12 +57,10 @@ abstract class IxException protected constructor(
 
         @Throws(CompilerError::class)
         fun killIfErrors(ixApi: IxApi, message: String?) {
-            if (!ixApi.errorData!!.isEmpty()) {
-                ixApi.errorData.forEach(Consumer { e: Data? ->
-                    println(e!!.message)
-                })
-                throw CompilerError(message, ixApi.errorData)
-            }
+            val errors = ixApi.errorData
+            if (errors.isNullOrEmpty()) return
+            for (error in errors.filterNotNull()) println(error.message)
+            throw CompilerError(message, errors)
         }
     }
 }

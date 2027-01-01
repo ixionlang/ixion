@@ -1,6 +1,6 @@
 package com.kingmang.ixion.matching
 
-import com.kingmang.ixion.runtime.IxType
+import com.kingmang.ixion.types.Type
 
 /** Maranget-style usefulness on a pattern matrix, including products and recursive lists. */
 class PatternCoverage {
@@ -8,7 +8,7 @@ class PatternCoverage {
     fun witness(
         rows: List<List<CoverPattern>>,
         vector: List<CoverPattern>,
-        types: List<IxType>,
+        types: List<Type>,
         depth: Int = 0
     ): List<String>? {
         if (++steps > 20000 || depth > 256) {

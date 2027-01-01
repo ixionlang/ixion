@@ -3,14 +3,14 @@ import com.kingmang.ixion.api.IxFile
 import com.kingmang.ixion.exception.IxException.CompilerError
 import com.kingmang.ixion.modules.Modules
 import com.kingmang.ixion.runtime.AdtType
-import com.kingmang.ixion.runtime.BuiltInType
 import com.kingmang.ixion.runtime.PreludeTypes
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.io.TempDir
+import com.kingmang.ixion.types.PrimitiveType
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
+import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class PreludeCompatibilityTest {
     @TempDir lateinit var root: Path
@@ -36,7 +36,7 @@ class PreludeCompatibilityTest {
         val get = Modules.getExports("std").filterNotNull().single { it.name == "get" }
         val option = get.returnType as AdtType
         assertSame(PreludeTypes.option, option.declaration)
-        assertSame(PreludeTypes.option, PreludeTypes.option(BuiltInType.INT).declaration)
+        assertSame(PreludeTypes.option, PreludeTypes.option(PrimitiveType.INT).declaration)
     }
 
     @Test fun both_backends_reject_reserved_entry_before_writing_any_files() {

@@ -1,26 +1,27 @@
 package com.kingmang.ixion.lexer
 
-import java.util.*
-
-enum class TokenType {
-    CASE("case"),
-    WITH("with"),
-    NEVER("never"),
-    FOR("for"),
-    WHILE("while"),
-    IF("if"),
-    ELSE("else"),
-    RETURN("return"),
-    STRUCT("struct"),
-    ENUM("enum"),
-    DEF("def"),
-    TYPEALIAS("type"),
-    LET("let"),
-    MUT("mut"),
-    PUB("pub"),
-    USE("use"),
-    NEW("new"),
-    LAMBDA("lambda"),
+enum class TokenType(
+    val representation: String? = null,
+    val isKeyword: Boolean = false
+) {
+    CASE("case", isKeyword = true),
+    WITH("with", isKeyword = true),
+    NEVER("never", isKeyword = true),
+    FOR("for", isKeyword = true),
+    WHILE("while", isKeyword = true),
+    IF("if", isKeyword = true),
+    ELSE("else", isKeyword = true),
+    RETURN("return", isKeyword = true),
+    STRUCT("struct", isKeyword = true),
+    ENUM("enum", isKeyword = true),
+    DEF("def", isKeyword = true),
+    TYPEALIAS("type", isKeyword = true),
+    LET("let", isKeyword = true),
+    MUT("mut", isKeyword = true),
+    PUB("pub", isKeyword = true),
+    USE("use", isKeyword = true),
+    NEW("new", isKeyword = true),
+    LAMBDA("lambda", isKeyword = true),
 
     LPAREN("("),
     RPAREN(")"),
@@ -55,7 +56,6 @@ enum class TokenType {
     PIPE("|"),
     ARROW("=>"),
 
-
     ASSIGNADD("+="),
     ASSIGNSUB("-="),
     ASSIGNMUL("*="),
@@ -67,8 +67,8 @@ enum class TokenType {
     PLUSPLUS("++"),
     MINUSMINUS("--"),
 
-    TRUE("true"),
-    FALSE("false"),
+    TRUE("true", isKeyword = true),
+    FALSE("false", isKeyword = true),
     STRING,
     IDENTIFIER,
     INT,
@@ -80,70 +80,13 @@ enum class TokenType {
     ERROR,
     EOF;
 
-    val representation: String?
-    val alternate: String?
-
-    constructor() {
-        this.representation = null
-        this.alternate = null
-    }
-
-    constructor(representation: String?) {
-        this.representation = representation
-        this.alternate = null
-    }
-
-    constructor(representation: String?, alternate: String?) {
-        this.representation = representation
-        this.alternate = alternate
-    }
-
-    val isKeyword: Boolean
-        get() = KEYWORD_TYPES.contains(this)
-
     companion object {
-        private val matcher = HashMap<String?, TokenType>()
-        private val KEYWORD_TYPES: MutableSet<TokenType> = EnumSet.of(
-            CASE,
-            WITH,
-            NEVER,
-            LAMBDA,
-            FOR,
-            WHILE,
-            IF,
-            ELSE,
-            RETURN,
-            STRUCT,
-            ENUM,
-            DEF,
-            TYPEALIAS,
-            LET,
-            MUT,
-            PUB,
-            USE,
-            NEW,
-            TRUE,
-            FALSE
-        )
+        private val matcher = entries.mapNotNull { token ->
+            token.representation?.let { it to token }
+        }.toMap()
 
-        init {
-            for (tokenType in entries) {
-                tokenType.representation?.let {
-                    matcher[it] = tokenType
-                }
-                tokenType.alternate?.let {
-                    matcher[it] = tokenType
-                }
-            }
-        }
+        fun find(representation: String?): TokenType? = matcher[representation]
 
-        fun find(representation: String?): TokenType? {
-            return matcher[representation]
-        }
-
-        fun isKeyword(str: String?): Boolean {
-            val tokenType: TokenType? = find(str)
-            return tokenType != null && tokenType.isKeyword
-        }
+        fun isKeyword(str: String?): Boolean = find(str)?.isKeyword == true
     }
 }

@@ -3,59 +3,55 @@ package com.kingmang.ixion.semantic
 import com.kingmang.ixion.Visitor
 import com.kingmang.ixion.api.Context
 import com.kingmang.ixion.api.IxApi
-import com.kingmang.ixion.api.IxApi.Companion.exit
 import com.kingmang.ixion.api.IxFile
 import com.kingmang.ixion.api.IxionConstant.Mutability
 import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.exception.*
-import com.kingmang.ixion.lexer.TokenType.Companion.isKeyword
 import com.kingmang.ixion.runtime.*
-import com.kingmang.ixion.types.DeclarationId
-import com.kingmang.ixion.types.DeclarationKind
-import com.kingmang.ixion.runtime.ixfunction.IxFunction0
-import com.kingmang.ixion.runtime.ixfunction.IxFunction1
-import com.kingmang.ixion.runtime.ixfunction.IxFunction2
-import com.kingmang.ixion.runtime.ixfunction.IxFunction3
-import com.kingmang.ixion.runtime.ixfunction.IxFunction4
-import com.kingmang.ixion.typechecker.TypeUtils
-import com.kingmang.ixion.typechecker.TypeUtils.getFromToken
-import java.io.File
-import java.util.*
-import java.util.function.Supplier
-import java.util.stream.Collectors
+import com.kingmang.ixion.typechecker.BuiltinNames
+import com.kingmang.ixion.typechecker.Literals.typeOf
+import com.kingmang.ixion.typechecker.TypeSyntax
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.Type
+import com.kingmang.ixion.types.TypeParameter
+import com.kingmang.ixion.types.UnionType
+import com.kingmang.ixion.types.UnresolvedType
+import java.util.Optional
 
-/**
- * Visitor for building the symbol table and type environment during compilation
- * Traverses the AST and registers variables, functions, types in appropriate scopes
- *
- *
- * @param ixApi The API instance for error reporting and system interactions
- * @param rootContext The root context/scope for the compilation unit
- * @param source The source file being processed
- */
-class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: IxFile) : Visitor<Optional<IxType>> {
-    val file: File get() = source.file
-    var currentContext: Context? = rootContext
+/** Binds local names after DeclarationCollector has registered module declarations. */
+class SemanticVisitor(
+    private val ixApi: IxApi,
+    private val rootContext: Context,
+    private val source: IxFile
+) : Visitor<Optional<Type>> {
+    private var currentContext = rootContext
 
-    /**
-     * Generic visit method that delegates to specific AST node handlers
-     * @param statement The statement to visit
-     * @return Optional containing the type if applicable, empty otherwise
-     */
-    override fun visitUnit(expression: UnitExpression): Optional<IxType> {
-        expression.realType = UnitType
-        return Optional.of(UnitType)
+    private inline fun inScope(context: Context, visit: () -> Unit) {
+        val parent = currentContext
+        if (context !== parent) context.parent = parent
+        currentContext = context
+        try {
+            visit()
+        } finally {
+            currentContext = parent
+        }
     }
 
-    override fun visitTuple(expression: TupleExpression): Optional<IxType> {
+    override fun visitUnit(expression: UnitExpression): Optional<Type> {
+        expression.realType = PrimitiveType.UNIT
+        return Optional.of(PrimitiveType.UNIT)
+    }
+
+    override fun visitTuple(expression: TupleExpression): Optional<Type> {
         expression.elements.forEach {
             it.accept(this)
         }
         return Optional.empty()
     }
 
-    override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<IxType> = Optional.empty()
-    override fun visitUpdate(expression: UpdateExpression): Optional<IxType> {
+    override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<Type> = Optional.empty()
+    override fun visitUpdate(expression: UpdateExpression): Optional<Type> {
         expression.base.accept(this)
         expression.fields.forEach {
             it.second.accept(this)
@@ -63,515 +59,249 @@ class SemanticVisitor(val ixApi: IxApi, val rootContext: Context?, val source: I
         return Optional.empty()
     }
 
-    override fun visitBlockExpression(expression: BlockExpression): Optional<IxType> {
-        val previous = currentContext
-        expression.block.context.parent = previous
-        currentContext = expression.block.context
-        expression.block.accept(this)
-        expression.result?.accept(this)
-        currentContext = previous
-        return Optional.empty()
-    }
-
-    override fun visitCaseExpression(expression: CaseExpression): Optional<IxType> {
-        expression.subject.accept(this)
-        val previous = currentContext
-        for (branch in expression.branches) {
-            branch.context.parent = previous
-            for (binding in branch.pattern.bindings()) {
-                branch.context.addVariable(binding.source, UnknownType())
-            }
-            currentContext = branch.context
-            branch.guard?.accept(this)
-            branch.body.block.accept(this)
-            branch.body.result?.accept(this)
+    override fun visitBlockExpression(expression: BlockExpression): Optional<Type> {
+        inScope(expression.block.context) {
+            expression.block.accept(this)
+            expression.result?.accept(this)
         }
-        currentContext = previous
         return Optional.empty()
     }
 
-    override fun visit(statement: Statement): Optional<IxType> {
+    override fun visitCaseExpression(expression: CaseExpression): Optional<Type> {
+        expression.subject.accept(this)
+        for (branch in expression.branches) {
+            inScope(branch.context) {
+                for (binding in branch.pattern.bindings()) {
+                    currentContext.addVariable(binding.source, UnresolvedType())
+                }
+                branch.guard?.accept(this)
+                branch.body.block.accept(this)
+                branch.body.result?.accept(this)
+            }
+        }
+        return Optional.empty()
+    }
+
+    override fun visit(statement: Statement): Optional<Type> {
         return statement.accept(this)
     }
 
-    /**
-     * Visits a type alias declaration and registers it in the current context
-     * @param statement The type alias statement
-     * @return Empty optional as type aliases don't produce values
-     */
-    override fun visitTypeAlias(statement: TypeAliasStatement): Optional<IxType> {
+    override fun visitTypeAlias(statement: TypeAliasStatement): Optional<Type> {
         if (currentContext !== rootContext) {
             val type = statement.typeStmt.accept(this).orElseThrow()
-            currentContext!!.addType(statement.identifier.source, type)
+            currentContext.addType(statement.identifier.source, type)
         }
         return Optional.empty()
     }
 
-    /**
-     * Visits an assignment expression and checks mutability constraints
-     * @param expression The assignment expression
-     * @return Empty optional as assignments don't produce types in environment phase
-     */
-    override fun visitAssignExpr(expression: AssignExpression): Optional<IxType> {
+    override fun visitAssignExpr(expression: AssignExpression): Optional<Type> {
         expression.left.accept(this)
         expression.right.accept(this)
 
-        if (expression.left is IdentifierExpression) {
-            val mut = currentContext!!.getVariableMutability(expression.left.identifier.source)
-            if (mut == Mutability.IMMUTABLE) {
-                MutabilityException().send(ixApi, source.sourceFile, expression.left, expression.left.identifier.source)
-            }
-        } else if (expression.left is PropertyAccessExpression || expression.left is IndexAccessExpression) {
-            // Data mutation is diagnosed in the type checking phase.
-        } else {
-            ImplementationException().send(
-                ixApi,
-                source.sourceFile,
-                expression,
-                "Assignment not implemented for any recipient but identifier yet"
-            )
+        val target = expression.left as? IdentifierExpression ?: return Optional.empty()
+        val name = target.identifier.source
+        if (currentContext.getVariableMutability(name) == Mutability.IMMUTABLE) {
+            MutabilityException().send(ixApi, source.sourceFile, target, name)
         }
-
         return Optional.empty()
     }
 
-    /**
-     * Visits a malformed expression node
-     * @param expression The bad expression
-     * @return Empty optional
-     */
-    override fun visitBad(expression: BadExpression): Optional<IxType> {
+    override fun visitBad(expression: BadExpression): Optional<Type> {
         return Optional.empty()
     }
 
-    /**
-     * Visits a binary expression and processes both operands
-     * @param expression The binary expression
-     * @return Empty optional as binary expressions are type-checked later
-     */
-    override fun visitBinaryExpr(expression: BinaryExpression): Optional<IxType> {
+    override fun visitBinaryExpr(expression: BinaryExpression): Optional<Type> {
         expression.left.accept(this)
         expression.right.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits a block statement and processes all statements within it
-     * Also checks for unreachable code after return statements
-     * @param statement The block statement
-     * @return Empty optional
-     */
-    override fun visitBlockStmt(statement: BlockStatement): Optional<IxType> {
-        val previous = currentContext
-        if (statement.context !== previous) {
-            statement.context.parent = previous
-        }
-        currentContext = statement.context
-        try {
+    override fun visitBlockStmt(statement: BlockStatement): Optional<Type> {
+        inScope(statement.context) {
             var returned = false
-            for (stmt in statement.statements.filterNotNull()) {
-                if (returned) {
-                    UnreachableException().send(ixApi, source.sourceFile, stmt)
-                }
-                stmt.accept(this)
-                if (stmt is ReturnStatement) {
-                    returned = true
-                }
+            for (child in statement.statements.filterNotNull()) {
+                if (returned) UnreachableException().send(ixApi, source.sourceFile, child)
+                child.accept(this)
+                returned = returned || child is ReturnStatement
             }
-        } finally {
-            currentContext = previous
         }
         return Optional.empty()
     }
 
-    /**
-     * Visits a function call expression and processes the callee and arguments
-     * @param expression The call expression
-     * @return Empty optional as function calls are type-checked later
-     */
-    override fun visitCall(expression: CallExpression): Optional<IxType> {
+    override fun visitCall(expression: CallExpression): Optional<Type> {
         expression.item.accept(this)
-        for (arg in expression.arguments) {
-            arg.accept(this)
-        }
+        expression.arguments.forEach { it.accept(this) }
         return Optional.empty()
     }
 
-    /**
-     * Visits an empty expression
-     * @param expression The empty expression
-     * @return Empty optional
-     */
-    override fun visitEmpty(expression: EmptyExpression): Optional<IxType> {
+    override fun visitEmpty(expression: EmptyExpression): Optional<Type> {
         return Optional.empty()
     }
 
-    /**
-     * Visits an empty list expression and determines its type
-     * @param expression The empty list expression
-     * @return Optional containing the list type
-     */
-    override fun visitEmptyList(expression: EmptyListExpression): Optional<IxType> {
-        val bt = TypeUtils.getFromString(expression.tokenType.source)
+    override fun visitEmptyList(expression: EmptyListExpression): Optional<Type> {
+        val bt = BuiltinNames.lookup(expression.tokenType.source)
         val lt = ListType(bt!!)
         expression.realType = lt
         return Optional.of(lt)
     }
 
-    /**
-     * Visits an enum declaration
-     * @param statement The enum statement
-     * @return Empty optional as enums are processed differently
-     */
-    override fun visitEnum(statement: EnumStatement): Optional<IxType> {
+    override fun visitEnum(statement: EnumStatement): Optional<Type> {
         return Optional.empty()
     }
 
-    /**
-     * Visits an export statement and processes the exported declaration
-     * @param statement The export statement
-     * @return Empty optional
-     */
-    override fun visitExport(statement: ExportStatement): Optional<IxType> {
+    override fun visitExport(statement: ExportStatement): Optional<Type> {
         statement.stmt.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits an expression statement and processes its expression
-     * @param statement The expression statement
-     * @return The result of visiting the expression
-     */
-    override fun visitExpressionStmt(statement: ExpressionStatement): Optional<IxType> {
+    override fun visitExpressionStmt(statement: ExpressionStatement): Optional<Type> {
         return statement.expression.accept(this)
     }
 
-    /**
-     * Visits a for loop statement and sets up the loop variable scope
-     * @param statement The for statement
-     * @return Empty optional
-     */
-    override fun visitFor(statement: ForStatement): Optional<IxType> {
-        val childEnvironment = statement.block.context
-        childEnvironment.parent = currentContext
-
-        currentContext = childEnvironment
-
+    override fun visitFor(statement: ForStatement): Optional<Type> {
         statement.expression.accept(this)
-
-        currentContext!!.addVariable(statement.name.source, UnknownType())
-
-        statement.block.accept(this)
-
-        currentContext = currentContext!!.parent
-
-        return Optional.empty()
+        statement.block.context.addVariable(statement.name.source, UnresolvedType())
+        return statement.block.accept(this)
     }
 
-    /**
-     * Visits a function declaration and registers it in the current context
-     * Sets up the function's parameter scope and processes the function body
-     * @param statement The function statement
-     * @return Optional containing the function type definition
-     */
-    override fun visitFunctionStmt(statement: DefStatement): Optional<IxType> {
+    override fun visitFunctionStmt(statement: DefStatement): Optional<Type> {
         if (currentContext !== rootContext) {
             ImplementationException().send(ixApi, source.sourceFile, statement, "Nested function declarations are not supported.")
             return Optional.empty()
         }
         val function = statement.functionType ?: return Optional.empty()
-        val child = statement.body!!.context
-        child.parent = rootContext
-        function.generics.forEachIndexed { index, name ->
-            child.addType(name, GenericType(name, function.declarationId, index))
+        val body = requireNotNull(statement.body)
+        inScope(body.context) {
+            function.generics.forEachIndexed { index, name ->
+                currentContext.addType(name, TypeParameter(function.declarationId, index, name))
+            }
+            for ((name, type) in function.parameters) {
+                currentContext.addVariableOrError(ixApi, name, type, source.sourceFile, statement)
+            }
+            body.accept(this)
         }
-        for ((name, type) in function.parameters) {
-            child.addVariableOrError(ixApi, name, type, source.sourceFile, statement)
-        }
-        currentContext = child
-        statement.body.accept(this)
-        currentContext = rootContext
         return Optional.of(function)
     }
 
-    /**
-     * Visits a grouping expression (parentheses) and processes the inner expression
-     * @param expression The grouping expression
-     * @return Empty optional
-     */
-    override fun visitGroupingExpr(expression: GroupingExpression): Optional<IxType> {
+    override fun visitGroupingExpr(expression: GroupingExpression): Optional<Type> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits an identifier expression and looks up the variable in the current context
-     * @param expression The identifier expression
-     * @return Optional containing the variable's type if found
-     */
-    override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<IxType> {
-        return Optional.ofNullable(currentContext!!.getVariable(expression.identifier.source))
+    override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<Type> {
+        return Optional.ofNullable(currentContext.getVariable(expression.identifier.source))
     }
 
-    /**
-     * Visits an if statement and sets up the conditional branch scopes
-     * @param statement The if statement
-     * @return Empty optional
-     */
-    override fun visitIf(statement: IfStatement): Optional<IxType> {
-        val previous = currentContext
+    override fun visitIf(statement: IfStatement): Optional<Type> {
         statement.condition.accept(this)
         statement.trueBlock.accept(this)
         statement.falseStatement?.accept(this)
-        currentContext = previous
         return Optional.empty()
     }
 
-    /**
-     * Visits a use/import statement and imports module exports into current context
-     * @param statement The use statement
-     * @return Empty optional
-     */
-    override fun visitUse(statement: UseStatement): Optional<IxType> {
+    override fun visitUse(statement: UseStatement): Optional<Type> {
         // Built-in imports and module signatures are registered by DeclarationCollector.
         return Optional.empty()
     }
 
-    /**
-     * Visits an index access expression (array/list indexing)
-     * @param expression The index access expression
-     * @return Empty optional (handled in type checking phase)
-     */
-    override fun visitIndexAccess(expression: IndexAccessExpression): Optional<IxType> {
+    override fun visitIndexAccess(expression: IndexAccessExpression): Optional<Type> {
         expression.left.accept(this)
         expression.right.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits a literal expression and determines its built-in type
-     * @param expression The literal expression
-     * @return Optional containing the literal's type
-     */
-    override fun visitLiteralExpr(expression: LiteralExpression): Optional<IxType> {
-        val t = getFromToken(expression.literal.type)
+    override fun visitLiteralExpr(expression: LiteralExpression): Optional<Type> {
+        val t = typeOf(expression.literal.type)
         expression.realType = t
         return Optional.ofNullable(t)
     }
 
-    /**
-     * Visits a list literal expression and processes all entries
-     * @param expression The list literal expression
-     * @return Empty optional
-     */
-    override fun visitLiteralList(expression: LiteralListExpression): Optional<IxType> {
+    override fun visitLiteralList(expression: LiteralListExpression): Optional<Type> {
         for (entry in expression.entries) {
             entry.accept(this)
         }
         return Optional.empty()
     }
 
-    /**
-     * Visits a match statement and sets up case pattern matching scopes
-     * @param statement The match statement
-     * @return Empty optional
-     */
-
-
-    /**
-     * Visits a module access expression (qualified name access)
-     * @param expression The module access expression
-     * @return Empty optional
-     */
-    override fun visitModuleAccess(expression: ModuleAccessExpression): Optional<IxType> {
+    override fun visitModuleAccess(expression: ModuleAccessExpression): Optional<Type> {
         expression.foreign.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits a parameter statement (function parameter declaration)
-     * @param statement The parameter statement
-     * @return Empty optional
-     */
-    override fun visitParameterStmt(statement: ParameterStatement): Optional<IxType> {
+    override fun visitParameterStmt(statement: ParameterStatement): Optional<Type> {
         return Optional.empty()
     }
 
-    /**
-     * Visits a postfix expression (increment/decrement operators)
-     * @param expression The postfix expression
-     * @return Empty optional
-     */
-    override fun visitPostfixExpr(expression: PostfixExpression): Optional<IxType> {
+    override fun visitPostfixExpr(expression: PostfixExpression): Optional<Type> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits a prefix expression (unary operators)
-     * @param expression The prefix expression
-     * @return Empty optional
-     */
-    override fun visitPrefix(expression: PrefixExpression): Optional<IxType> {
+    override fun visitPrefix(expression: PrefixExpression): Optional<Type> {
         expression.right.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits a property access expression (dot notation)
-     * @param expression The property access expression
-     * @return Empty optional
-     */
-    override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<IxType> {
+    override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<Type> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
-    override fun visitLambda(expression: LambdaExpression): Optional<IxType> {
-        val childEnvironment = expression.body.context
-        childEnvironment.parent = currentContext
-
-        val parameters = ArrayList<Pair<String, IxType>>()
-        for (param in expression.parameters) {
-            val resolved = if (param.type != null) {
-                param.type.accept(this).orElseGet(Supplier {
-                    UnknownType()
-                })
-            } else {
-                UnknownType()
-            }
-            parameters.add(Pair(param.name.source, resolved))
-            childEnvironment.addVariable(param.name.source, resolved)
+    override fun visitLambda(expression: LambdaExpression): Optional<Type> {
+        val parameters = expression.parameters.map { parameter ->
+            val type = parameter.type?.accept(this)?.orElse(null) ?: UnresolvedType()
+            expression.body.context.addVariable(parameter.name.source, type)
+            parameter.name.source to type
         }
-
-        val resolvedReturnType = expression.returnType.accept(this).orElseGet(Supplier {
-            UnknownType()
-        })
-        val lambdaType = LambdaType(
-            parameters,
-            resolvedReturnType,
-            functionalInterfaceByArity(expression.parameters.size, expression)
-        )
-        expression.realType = lambdaType
-
-        currentContext = childEnvironment
+        val result = expression.returnType.accept(this).orElseGet { UnresolvedType() }
+        val lambda = LambdaType(parameters.toMutableList(), result, TypeSyntax.interfaceFor(parameters.size))
+        expression.realType = lambda
         expression.body.accept(this)
-        currentContext = currentContext!!.parent
-
-        return Optional.of(lambdaType)
+        return Optional.of(lambda)
     }
 
-    override fun visitEnumAccess(expression: EnumAccessExpression): Optional<IxType> {
+    override fun visitEnumAccess(expression: EnumAccessExpression): Optional<Type> {
         return Optional.empty()
     }
 
-    /**
-     * Visits a return statement and processes the return expression
-     * @param statement The return statement
-     * @return Empty optional
-     */
-    override fun visitReturnStmt(statement: ReturnStatement): Optional<IxType> {
+    override fun visitReturnStmt(statement: ReturnStatement): Optional<Type> {
         statement.expression!!.accept(this)
         return Optional.empty()
     }
 
-    /**
-     * Visits a struct declaration and registers the struct type in the current context
-     * Processes all struct fields and handles generics
-     * @param statement The struct statement
-     * @return Optional containing the struct type definition
-     */
-    override fun visitStruct(statement: StructStatement): Optional<IxType> {
-        return Optional.ofNullable(currentContext!!.getType(statement.name.source))
+    override fun visitStruct(statement: StructStatement): Optional<Type> {
+        return Optional.ofNullable(currentContext.getType(statement.name.source))
     }
 
-    /**
-     * Visits a type statement and resolves the type reference
-     * Handles both built-in types, custom types, and list types
-     * @param statement The type statement
-     * @return Optional containing the resolved type
-     */
-    override fun visitTypeAlias(statement: TypeStatement): Optional<IxType> {
+    override fun visitTypeAlias(statement: TypeStatement): Optional<Type> {
         return Optional.of(
-            com.kingmang.ixion.typechecker.TypeSyntax.resolve(
+            TypeSyntax.resolve(
                 statement,
                 { name, _ ->
-                    currentContext!!.getType(name) ?: UnknownType(name)
+                    currentContext.getType(name) ?: UnresolvedType(name)
                 }, {})
         )
     }
 
-    /**
-     * Visits a union type declaration and creates the union type
-     * @param statement The union type statement
-     * @return Optional containing the union type definition
-     */
-    override fun visitUnionType(statement: UnionTypeStatement): Optional<IxType> {
-        val union = UnionType.of(
-            statement.types.stream()
-                .map<IxType?> { type: TypeStatement? ->
-                    type!!.accept(this).orElseThrow()
-                }
-                .collect(Collectors.toSet())
-        )
-        return Optional.of(union)
+    override fun visitUnionType(statement: UnionTypeStatement): Optional<Type> {
+        return Optional.of(UnionType.of(statement.types.map { it.accept(this).orElseThrow() }))
     }
 
-    /**
-     * Visits a variable declaration and registers it in the current context
-     * Handles mutability and type inference from initializer expressions
-     * @param statement The variable statement
-     * @return Empty optional
-     */
-    override fun visitVariable(statement: VariableStatement): Optional<IxType> {
+    override fun visitVariable(statement: VariableStatement): Optional<Type> {
         if (currentContext === rootContext && statement.mutable) {
             FeatureException().send(ixApi, source.sourceFile, statement, "mutation.module_var: use let without mut at module scope")
         }
-        val t: Optional<IxType> = statement.expression.accept(this)
-        val exprType: IxType = t.orElseGet(Supplier {
-            UnknownType()
-        })
-
-        val type: IxType = if (statement.type.isPresent) {
-            statement.type.get().accept(this).orElseGet(Supplier {
-                UnknownType()
-            })
-        } else {
-            exprType
-        }
-
-        val mutability = if (statement.mutable) Mutability.MUTABLE else Mutability.IMMUTABLE
-        currentContext!!.addVariableOrError(ixApi, statement.name.source, type, source.sourceFile, statement)
-        currentContext!!.setVariableMutability(statement.name.source, mutability)
+        val initial = statement.expression.accept(this)
+        val declared = statement.type.flatMap { it.accept(this) }
+        val type = declared.or { initial }.orElseGet { UnresolvedType() }
+        val name = statement.name.source
+        currentContext.addVariableOrError(ixApi, name, type, source.sourceFile, statement)
+        if (statement.mutable) currentContext.setVariableMutability(name, Mutability.MUTABLE)
         return Optional.empty()
     }
 
-    /**
-     * Visits a while loop statement and sets up the loop scope
-     * @param statement The while statement
-     * @return Empty optional
-     */
-    override fun visitWhile(statement: WhileStatement): Optional<IxType> {
-        val childEnvironment = statement.block.context
-        childEnvironment.parent = currentContext
-
-        currentContext = childEnvironment
+    override fun visitWhile(statement: WhileStatement): Optional<Type> {
         statement.condition.accept(this)
-
-        statement.block.accept(this)
-
-        currentContext = currentContext!!.parent
-        return Optional.empty()
-    }
-
-    private fun functionalInterfaceByArity(arity: Int, expression: LambdaExpression): Class<*> {
-        return when (arity) {
-            0 -> IxFunction0::class.java
-            1 -> IxFunction1::class.java
-            2 -> IxFunction2::class.java
-            3 -> IxFunction3::class.java
-            4 -> IxFunction4::class.java
-            else -> com.kingmang.ixion.runtime.ixfunction.IxFunctionN::class.java
-        }
+        return statement.block.accept(this)
     }
 }

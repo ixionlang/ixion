@@ -3,9 +3,15 @@ package com.kingmang.ixion.typechecker
 import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.runtime.*
 import com.kingmang.ixion.runtime.ixfunction.*
+import com.kingmang.ixion.types.ListType
+import com.kingmang.ixion.types.PrimitiveType
+import com.kingmang.ixion.types.TupleType
+import com.kingmang.ixion.types.Type
+import com.kingmang.ixion.types.UnionType
+import com.kingmang.ixion.types.UnresolvedType
 
 object TypeSyntax {
-    fun resolve(node: TypeStatement, lookup: (String, TypeStatement) -> IxType, error: (String) -> Unit): IxType {
+    fun resolve(node: TypeStatement, lookup: (String, TypeStatement) -> Type, error: (String) -> Unit): Type {
         if (node is UnionTypeStatement) {
             return UnionType.of(node.types.map {
                 resolve(it, lookup, error)
@@ -14,7 +20,7 @@ object TypeSyntax {
         fun child(type: TypeStatement) = resolve(type, lookup, error)
         val type = when (node.form) {
             TypeForm.LIST -> ListType(child(node.components.single()))
-            TypeForm.TUPLE -> if (node.components.isEmpty()) UnitType else TupleType(node.components.map(::child))
+            TypeForm.TUPLE -> if (node.components.isEmpty()) PrimitiveType.UNIT else TupleType(node.components.map(::child))
             TypeForm.FUNCTION -> {
                 val args = node.components.mapIndexed { i, t ->
                     "p$i" to child(t)
@@ -32,9 +38,9 @@ object TypeSyntax {
                     }
                 }
                 val base = when (name) {
-                    "unit", "void" -> UnitType
-                    "never" -> NeverType
-                    else -> TypeUtils.getFromString(name) ?: lookup(
+                    "unit", "void" -> PrimitiveType.UNIT
+                    "never" -> PrimitiveType.NEVER
+                    else -> BuiltinNames.lookup(name) ?: lookup(
                         name,
                         node
                     )
@@ -48,7 +54,7 @@ object TypeSyntax {
                 }
                 if (count != args.size) {
                     error("Type $name expects $count arguments, got ${args.size}")
-                    UnknownType(name)
+                    UnresolvedType(name)
                 } else {
                     when (base) {
                         is AdtType -> base.declaration.applied(args)

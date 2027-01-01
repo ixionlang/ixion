@@ -1,6 +1,6 @@
 package com.kingmang.ixion.matching
 
-import com.kingmang.ixion.runtime.IxType
+import com.kingmang.ixion.types.Type
 import java.io.*
 import java.util.Base64
 
@@ -13,10 +13,10 @@ sealed interface PatternTest {
     data class TypeTag(val index: Int) : PatternTest
 }
 
-data class PatternBinding(val name: String, val type: IxType, val path: String)
+data class PatternBinding(val name: String, val type: Type, val path: String)
 data class PatternPlan(
     val test: PatternTest,
-    val tags: List<IxType>,
+    val tags: List<Type>,
     val bindings: List<PatternBinding>,
     val coverage: CoverPattern
 ) {
@@ -25,7 +25,7 @@ data class PatternPlan(
     }
 }
 
-data class CoverConstructor(val key: String, val label: String, val fields: List<IxType>)
+data class CoverConstructor(val key: String, val label: String, val fields: List<Type>)
 data class CoverPattern(val constructor: CoverConstructor? = null, val fields: List<CoverPattern> = emptyList())
 
 object PatternCodec {

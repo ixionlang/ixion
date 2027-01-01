@@ -7,7 +7,8 @@ import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.matching.PatternPlan
 import com.kingmang.ixion.runtime.AdtType
 import com.kingmang.ixion.runtime.StructType
-import com.kingmang.ixion.runtime.TupleType
+import com.kingmang.ixion.types.TupleType
+import com.kingmang.ixion.types.Type
 
 class UnitExpression(pos: Position) : Expression(pos) {
     override fun <R> accept(visitor: ExprVisitor<R>): R = visitor.visitUnit(this)
@@ -24,7 +25,7 @@ class TypeApplicationExpression(pos: Position, val name: Token, val types: List<
     val adtType: AdtType
         get() = resolvedType()
 
-    var resolvedTypes: List<com.kingmang.ixion.runtime.IxType> = emptyList()
+    var resolvedTypes: List<Type> = emptyList()
     override fun <R> accept(visitor: ExprVisitor<R>): R = visitor.visitTypeApplication(this)
 }
 
