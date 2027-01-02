@@ -3,9 +3,12 @@ use <http_server>
 use <types>
 
 // The transport ABI contains only Core data, independent of generated structure classes.
+/** Native request tuple containing method, path, query pairs, header pairs and body. */
 type WireRequest = (string, string, (string, string)[], (string, string)[], string)
+/** Native response tuple containing status, header pairs and body. */
 type WireResponse = (int, (string, string)[], string)
 
+/** Converts transport pairs into named fields and initializes the route parameters to an empty list. */
 def decode(request: WireRequest): types::Request {
     return case request {
         (method, path, query, headers, body) => types::Request(
@@ -17,10 +20,12 @@ def decode(request: WireRequest): types::Request {
     }
 }
 
+/** Groups adjacent equal integers into runs, preserving their order. */
 def encode(response: types::Response): WireResponse {
     return (response.status, std::map(response.headers, lambda (header) { return (header.name, header.value) }), response.body)
 }
 
+/** Runs the server with a typed request handler and wraps native failures in ServerError. */
 pub def serve(config: types::ServerConfig, handler: (types::Request) => types::Response): Result[unit, types::ServerError] {
     let result = http_server::serve(
         config.host, config.port, config.maxBodyBytes, config.workers, config.queueCapacity, config.shutdownSeconds,

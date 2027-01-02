@@ -1,5 +1,6 @@
 use <std>
 
+/** Exercises mapping and filtering over immutable lists. */
 def main() {
     let original = [1, 2, 3]
     let doubled = std::map(original, lambda (x) { return x * 2 })

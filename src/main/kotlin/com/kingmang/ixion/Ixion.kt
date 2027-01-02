@@ -14,13 +14,24 @@ import java.net.URLClassLoader
 import java.nio.file.Path
 import kotlin.system.exitProcess
 
+/** Drives command-line compilation and execution of an Ixion entry module. */
 class Ixion {
+    /** Entry source selected on the command line. */
     private var entry: String? = null
+
+    /** Requests usage information before compilation. */
     private var helpRequested = false
+
+    /** Skips launching the generated program. */
     private var compileOnly = false
+
+    /** Enables AST optimizations during analysis. */
     private var optimize = false
+
+    /** Backend selected for this invocation. */
     private var target = CompilationTarget.JVM_BYTECODE
 
+    /** Applies command-line flags and records the entry file. */
     private fun parseArguments(args: Array<String>) {
         for (arg in args) {
             when (arg) {
@@ -47,6 +58,7 @@ class Ixion {
         println("  --optimize        Enable optimizations (now it's only constant folding and bounded boolean simplification)\n")
     }
 
+    /** Launches [className] in a child JVM with the current console streams. */
     @Throws(IOException::class, InterruptedException::class)
     fun executeBytecode(className: String?) {
         val executable = Path.of(System.getProperty("java.home"), "bin", "java")
@@ -56,6 +68,7 @@ class Ixion {
         if (code != 0) System.err.println("Ixion program exited with status $code.")
     }
 
+    /** Invokes javac on the generated source under the project output directory. */
     @Throws(IOException::class, InterruptedException::class)
     fun compileJavaToBytecode(projectRoot: String, basePath: String?) {
         val javaFile = Path.of(projectRoot, IxionConstant.OUT_DIR, "$basePath.java").toString()
@@ -79,9 +92,11 @@ class Ixion {
         }
     }
 
+    /** Launches the class produced by javac. */
     @Throws(IOException::class, InterruptedException::class)
     fun executeJava(className: String?) = executeBytecode(className)
 
+    /** Compiles the generated Java sources and launches the entry class. */
     @Throws(IOException::class, InterruptedException::class)
     fun compileAndRunJava(projectRoot: String, basePath: String?, className: String?) {
         debug("Compiling Java source code...")
@@ -93,6 +108,7 @@ class Ixion {
         }
     }
 
+    /** Invokes javac on the Java files directly inside [directory]. */
     @Throws(IOException::class, InterruptedException::class)
     fun compileAllJavaFiles(directory: String) {
         val dir = File(directory)
@@ -123,6 +139,7 @@ class Ixion {
         }
     }
 
+    /** Handles help, compiles the entry module and optionally runs its main function. */
     fun run() {
         if (helpRequested) {
             printHelp()
@@ -182,12 +199,14 @@ class Ixion {
         }
     }
 
+    /** Output formats accepted by the command-line driver. */
     enum class CompilationTarget {
         JVM_BYTECODE,
         JAVA_SOURCE,
         GO_SOURCE
     }
 
+    /** Compiles [entryFileName] and collects the program output in the current JVM. */
     // for unit tests:
     @Throws(IOException::class, InterruptedException::class)
     fun getCompiledProgramOutput(entryFileName: String?): String {
@@ -210,6 +229,7 @@ class Ixion {
         return output.toString()
     }
 
+    /** Loads the generated class and captures both streams while invoking its entry point. */
     @Throws(Exception::class)
     private fun executeBytecodeAndGetOutput(className: String?): String? {
 //        var classpath = new URL[]{new File(IxionConstant.OUT_DIR + File.pathSeparator + System.getProperty("java.class.path")).toURI().toURL()};
@@ -234,6 +254,7 @@ class Ixion {
     }
 
     companion object {
+        /** Parses command-line arguments and runs the compiler driver. */
         @JvmStatic
         fun main(args: Array<String>) {
             try {

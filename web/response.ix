@@ -1,10 +1,12 @@
 use <types>
 use <json>
 
+/** Builds a plain text response with an explicit UTF-8 content type. */
 pub def text(status: int, body: string): types::Response {
     return types::Response(status, [types::Header("Content-Type", "text/plain; charset=UTF-8")], body)
 }
 
+/** Serializes a JSON response and returns status 500 if the value cannot be encoded. */
 pub def json(status: int, value: json::Value): types::Response {
     return case json::stringify(value) {
         Result::Ok(body) => types::Response(status, [types::Header("Content-Type", "application/json")], body),

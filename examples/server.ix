@@ -5,6 +5,7 @@ use <web/response>
 use <web/router>
 use <web/server>
 
+/** Returns the captured user identifier as JSON or a client error when it is missing. */
 def user(request: types::Request): types::Response {
     return case router::param(request, "id") {
         Option::Some(id) => response::json(200, json::Value::Object([("id", json::Value::String(id))])),
@@ -12,6 +13,7 @@ def user(request: types::Request): types::Response {
     }
 }
 
+/** Echoes a valid JSON body and rejects malformed input with status 400. */
 def jsonEcho(request: types::Request): types::Response {
     return case json::parse(request.body) {
         Result::Ok(value) => response::json(200, value),
@@ -19,6 +21,7 @@ def jsonEcho(request: types::Request): types::Response {
     }
 }
 
+/** Serves the example routes on the loopback interface at port 8080. */
 def main() {
     let routes = [
         router::route("GET", "/", lambda (request) { return response::text(200, "Hello, Ixion!") }),

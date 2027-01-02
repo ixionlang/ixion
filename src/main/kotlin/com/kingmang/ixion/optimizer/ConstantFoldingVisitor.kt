@@ -71,6 +71,7 @@ class ConstantFoldingVisitor : AstRewriteVisitor() {
         return null
     }
 
+    /** Reads an integral constant, converting character literals to their numeric code units. */
     private fun intOperand(token: Token): Int =
         if (token.type == TokenType.CHAR) token.source.single().code else token.source.toInt()
 

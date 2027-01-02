@@ -4,7 +4,9 @@ import com.kingmang.ixion.ast.*
 import com.kingmang.ixion.lexer.*
 import com.kingmang.ixion.parser.Parser
 
+/** Handles expressions introduced by an opening parenthesis. */
 class GroupingParser : PrefixParselet {
+    /** Distinguishes unit, grouping and tuple syntax using the closing parenthesis and commas. */
     override fun parse(parser: Parser, token: Token): Expression {
         val pos = Position(token.line, token.col)
         if (parser.match(TokenType.RPAREN)) {

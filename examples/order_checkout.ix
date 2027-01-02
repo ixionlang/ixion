@@ -1,17 +1,20 @@
 use <std>
 
+/** Item, requested quantity and price per unit. */
 type Order = struct {
     item: string,
     quantity: int,
     unit_price: int,
 }
 
+/** Accepted quantity and computed total for one item. */
 type Receipt = struct {
     item: string,
     quantity: int,
     total: int,
 }
 
+/** Rejects nonpositive quantities and prices before calculating the receipt total. */
 def checkout(order: Order): Result[Receipt, string] {
     if order.quantity <= 0 {
         return Result::Err("Quantity must be positive")
@@ -27,6 +30,7 @@ def checkout(order: Order): Result[Receipt, string] {
     ))
 }
 
+/** Prints the accepted order details or the rejection message. */
 def print_receipt(result: Result[Receipt, string]) {
     case result {
         Result::Ok(receipt) => {
@@ -40,6 +44,7 @@ def print_receipt(result: Result[Receipt, string]) {
     }
 }
 
+/** Prints the outcomes of a valid order and an order with zero quantity. */
 def main() {
     let valid_order = Order("Notebook", 3, 12)
     let invalid_order = Order("Pen", 0, 2)

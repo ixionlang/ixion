@@ -1,10 +1,12 @@
 use <std>
 
+/** A binary tree with generic values at its leaves. */
 type Tree[T] = enum {
     Leaf(value: T),
     Branch(left: Tree[T], right: Tree[T]),
 }
 
+/** Applies a transformation to every leaf while preserving branch structure. */
 def mapTree[A, B](tree: Tree[A], transform: (A) => B): Tree[B] {
     return case tree {
         Tree::Leaf(value) => Tree::Leaf(transform(value)),
@@ -12,6 +14,7 @@ def mapTree[A, B](tree: Tree[A], transform: (A) => B): Tree[B] {
     }
 }
 
+/** Collects leaf values in left-to-right order. */
 def leaves[T](tree: Tree[T]): T[] {
     return case tree {
         Tree::Leaf(value) => [value],
@@ -19,6 +22,7 @@ def leaves[T](tree: Tree[T]): T[] {
     }
 }
 
+/** Applies a transformation to a tree and displays its leaves. */
 def main() {
     let tree = Tree::Branch(Tree::Leaf(3), Tree::Branch(Tree::Leaf(7), Tree::Leaf(12)))
     std::println(leaves(tree))

@@ -1,7 +1,9 @@
 use <std>
 
+/** A pair of integer coordinates used to exercise immutable fields. */
 type Point = struct { x: int, y: int }
 
+/** Compares a point with a copy containing a replacement coordinate. */
 def main() {
     let before = Point(1, 2)
     let after = before with { x = 10 }

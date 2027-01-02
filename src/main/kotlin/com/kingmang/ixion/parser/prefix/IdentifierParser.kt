@@ -7,7 +7,9 @@ import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
 import com.kingmang.ixion.parser.Parser
 
+/** Parses names and qualified references. */
 class IdentifierParser : PrefixParselet {
+    /** Joins qualified name segments and recognizes an empty list following a type name. */
     override fun parse(parser: Parser, token: Token): Expression {
         val pos = parser.pos
         val parts = mutableListOf(token.source)

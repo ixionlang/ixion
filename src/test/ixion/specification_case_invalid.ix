@@ -1,3 +1,4 @@
+/** Omits the required binding in a type pattern to exercise parser diagnostics. */
 pub def main() {
     let mut value = 1
     case value {

@@ -13,10 +13,13 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
+/** Verifies diagnostic content and locations for invalid typed expressions. */
 class TypeDiagnosticTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir
     lateinit var temporary: Path
 
+    /** Checks the diagnostic code and text for an invalid program. */
     private fun assertDiagnostic(source: String, expected: String) {
         Files.writeString(temporary.resolve("test.ix"), source.trimIndent())
         val api = IxApi()
@@ -29,6 +32,7 @@ class TypeDiagnosticTest {
         }
     }
 
+    /** Checks binary operator errors include both operand types. */
     @Test
     fun binary_operator_errors_include_both_operand_types() {
         assertDiagnostic("""
@@ -46,12 +50,14 @@ class TypeDiagnosticTest {
             "Operator `&&` does not support operands `INT` and `INT`.")
     }
 
+    /** Checks assignment errors include declared and actual types. */
     @Test
     fun assignment_errors_include_declared_and_actual_types() {
         assertDiagnostic("def f() { let mut value = 1 value = \"wrong\" }",
             "Binding `value` expects `INT`, but the assigned value has type `STRING`.")
     }
 
+    /** Checks return errors include declared and actual types. */
     @Test
     fun return_errors_include_declared_and_actual_types() {
         assertDiagnostic("def f(): int { return \"wrong\" }",
@@ -60,6 +66,7 @@ class TypeDiagnosticTest {
             "Function `f` expects `INT`, but this path returns `unit`.")
     }
 
+    /** Checks diagnostic codes, source coordinates and placeholder substitution. */
     @Test
     fun diagnostic_templates_keep_codes_coordinates_and_placeholders() {
         val diagnostics = listOf(

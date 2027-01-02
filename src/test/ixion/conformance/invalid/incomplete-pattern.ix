@@ -1,3 +1,4 @@
+/** Intentionally omits the Some(false) case to exercise exhaustiveness checking. */
 def describe(value: Option[bool]): string {
     return case value {
         Option::Some(true) => "yes",

@@ -2,6 +2,7 @@ use <std>
 use <async>
 use <strings>
 
+/** Prints case conversions for each input line until the exit command. */
 pub def main() {
     let mut running = true
     while (running) {

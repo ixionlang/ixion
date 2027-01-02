@@ -11,11 +11,14 @@ import javax.tools.ToolProvider
 
 /** The beginner guide is executable documentation: code and stdout come from Markdown. */
 class DocumentationExamplesTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir lateinit var temporary: Path
 
+    /** Builds runnable tests from both language editions of the beginner guide. */
     @TestFactory fun beginner_guide_examples(): List<DynamicTest> =
         guideExamples("ru", "Вывод") + guideExamples("en", "Output")
 
+    /** Extracts runnable examples and expected output from a language guide. */
     private fun guideExamples(language: String, outputLabel: String): List<DynamicTest> {
         val guide = Files.readString(Path.of("docs/$language.md"))
         val modules = Regex("<!-- ixion-module: ([\\w/-]+) -->\\s*```ixion\\n(.*?)\\n```", RegexOption.DOT_MATCHES_ALL)

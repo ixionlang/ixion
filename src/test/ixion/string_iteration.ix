@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints names in list order. */
 pub def main(){
     let mut names = ["Alice", "Bob", "Charlie"]
     for name : names {

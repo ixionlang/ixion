@@ -1,5 +1,6 @@
 use <std>
 
+/** Exercises strict and inclusive comparisons at equal and unequal boundaries. */
 pub def main() {
     std::println(0 < 0)
     std::println(0 <= 0)

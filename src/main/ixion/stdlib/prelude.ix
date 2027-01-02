@@ -1,8 +1,10 @@
+/** Represents either a present value or its absence. */
 pub type Option[T] = enum {
     None,
     Some(value: T),
 }
 
+/** Carries a successful value or an error with its own type. */
 pub type Result[T, E] = enum {
     Ok(value: T),
     Err(error: E),

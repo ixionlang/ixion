@@ -34,19 +34,31 @@ class TypeCheckVisitor @JvmOverloads constructor(
     ixFile: IxFile,
     private val prelude: PreludeBindings = PreludeTypes.defaults
 ) : Visitor<Optional<Type>> {
+    /** Source snapshot used to report errors in this module. */
     private val file: SourceFile = ixFile.sourceFile
+
+    /** Enclosing functions used to validate return expressions. */
     private val functionStack = Stack<DefType>()
+
+    /** Return types collected separately for each lambda awaiting inference. */
     private val inferredLambdaReturns = IdentityHashMap<DefType, MutableList<Type>>()
+
+    /** Scope supplying the visible bindings at the current node. */
     private var currentContext = rootContext
+
+    /** Contextual type supplied by the enclosing expression or declaration. */
     private var expectedType: Type? = null
 
+    /** Stops the current check after a diagnostic has been recorded. */
     private class CheckFailure : RuntimeException(null, null, false, false)
 
+    /** Reports a diagnostic at [node] and aborts the current check. */
     private fun fail(node: Node, message: String): Nothing {
         FeatureException().send(ixApi, file, node, message)
         throw CheckFailure()
     }
 
+    /** Checks an expression under a temporary expected type and restores the previous context. */
     private fun check(expression: Expression, expected: Type? = null): Type {
         if (expression is AssignExpression) {
             fail(
@@ -67,6 +79,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         }
     }
 
+    /** Resolves type syntax against the current lexical scope. */
     private fun resolve(node: TypeStatement): Type = TypeSyntax.resolve(
         node,
         { name, syntax ->
@@ -76,16 +89,19 @@ class TypeCheckVisitor @JvmOverloads constructor(
             fail(node, "type.invalid: $message")
         })
 
+    /** Records the checked type on the expression and returns it to the visitor caller. */
     private fun result(expression: Expression, type: Type): Optional<Type> {
         expression.realType = type
         return Optional.of(type)
     }
 
+    /** Applies inferred arguments to a declaration's scoped type parameters. */
     private fun substitute(type: Type, parameters: List<TypeParameter>, arguments: Map<String, Type>): Type =
         TypeSubstitution.apply(type, parameters.associateWith {
             arguments[it.name] ?: it
         })
 
+    /** Matches formal and actual type structure to infer generic arguments. */
     private fun infer(
         template: Type,
         actual: Type,
@@ -135,6 +151,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         }
     }
 
+    /** Checks for occurrences of the supplied type parameters within a type. */
     private fun containsParameter(type: Type, parameters: List<TypeParameter>): Boolean = when (type) {
         is TypeParameter -> type in parameters
         is AdtType -> type.arguments.any {
@@ -160,6 +177,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         else -> false
     }
 
+    /** Identifies expressions whose inference depends on an expected type. */
     private fun contextual(expression: Expression): Boolean = when (expression) {
         is LiteralListExpression -> expression.entries.isEmpty()
         is LambdaExpression -> expression.parameters.any {
@@ -169,6 +187,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         else -> false
     }
 
+    /** Combines result types while retaining resolved declaration information. */
     private fun common(types: List<Type>): Type {
         val values = types.filter {
             it !== PrimitiveType.NEVER
@@ -190,7 +209,10 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return UnionType.of(values)
     }
 
+    /** Records the unit type. */
     override fun visitUnit(expression: UnitExpression): Optional<Type> = result(expression, PrimitiveType.UNIT)
+
+    /** Checks components against the expected tuple positions. */
     override fun visitTuple(expression: TupleExpression): Optional<Type> {
         val expected = expectedType as? TupleType
         return result(
@@ -201,6 +223,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         )
     }
 
+    /** Resolves a reference with explicit type arguments. */
     private fun appliedReference(expression: TypeApplicationExpression): Type {
         val variable = currentContext.getVariable(expression.name.source)
         val overloads = currentContext.getFunctions(expression.name.source)
@@ -250,6 +273,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         }
     }
 
+    /** Resolves explicit arguments and checks whether a variant still needs a payload. */
     override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<Type> {
         val type = appliedReference(expression)
         return if (type is ConstructorType) {
@@ -260,6 +284,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         } else result(expression, type)
     }
 
+    /** Checks variant arguments and determines the applied algebraic result type. */
     private fun construct(node: Expression, constructor: ConstructorType, args: List<Expression>): AdtType {
         if (args.size != constructor.variant.fields.size) {
             fail(
@@ -318,6 +343,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return type
     }
 
+    /** Checks replacement names and types against the base structure. */
     override fun visitUpdate(expression: UpdateExpression): Optional<Type> {
         val type = check(expression.base) as? StructType ?: fail(expression, "update.expected_struct")
         val names = hashSetOf<String>()
@@ -338,6 +364,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return result(expression, type)
     }
 
+    /** Determines the block result in its local context. */
     override fun visitBlockExpression(expression: BlockExpression): Optional<Type> {
         val previous = currentContext
         currentContext = expression.block.context
@@ -355,6 +382,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         }
     }
 
+    /** Checks patterns, guards and coverage and combines the branch result types. */
     override fun visitCaseExpression(expression: CaseExpression): Optional<Type> {
         val expected = expectedType
         val subject = check(expression.subject)
@@ -426,6 +454,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         )
     }
 
+    /** Checks one statement and recovers from a reported failure. */
     override fun visit(statement: Statement): Optional<Type> {
         return try {
             statement.accept(this)
@@ -434,11 +463,13 @@ class TypeCheckVisitor @JvmOverloads constructor(
         }
     }
 
+    /** Skips aliases resolved during declaration collection. */
     override fun visitTypeAlias(statement: TypeAliasStatement): Optional<Type> {
         // Aliases are fully resolved before any body is checked.
         return Optional.empty()
     }
 
+    /** Checks that the assigned value fits the target type. */
     override fun visitAssignExpr(expression: AssignExpression): Optional<Type> {
         val target = expression.left
         when (target) {
@@ -454,6 +485,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Checks a binding's initializer against its optional annotation. */
     private fun checkInitializer(node: Node, name: String, value: Expression, expected: Type?): Type {
         val actual = check(value, expected)
         if (expected == null) return actual
@@ -463,10 +495,12 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return expected
     }
 
+    /** Returns no type for a malformed expression. */
     override fun visitBad(expression: BadExpression): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Determines the operator result from both operand types. */
     override fun visitBinaryExpr(expression: BinaryExpression): Optional<Type> {
         val left = check(expression.left)
         val right = check(expression.right)
@@ -481,6 +515,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Checks statements in their lexical scope. */
     override fun visitBlockStmt(statement: BlockStatement): Optional<Type> {
         val previous = currentContext
         currentContext = statement.context
@@ -516,6 +551,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         }
     }
 
+    /** Selects the callable declaration for a named invocation using the visible signatures. */
     private fun resolveCall(call: CallExpression, item: IdentifierExpression): Type {
         val name = item.identifier.source
         currentContext.getVariable(name)?.let { return it }
@@ -530,6 +566,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return viable.singleOrNull() ?: fail(call, "call.ambiguous_overload: $name")
     }
 
+    /** Resolves the callee, checks arguments and specializes the result. */
     override fun visitCall(expression: CallExpression): Optional<Type> {
         var callee = when (val item = expression.item) {
             is IdentifierExpression -> resolveCall(expression, item)
@@ -663,23 +700,28 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return result(expression, resolved)
     }
 
+    /** Returns no type for an omitted expression. */
     override fun visitEmpty(expression: EmptyExpression): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Returns the list type established during name analysis. */
     override fun visitEmptyList(expression: EmptyListExpression): Optional<Type> {
         return Optional.of(expression.realType)
     }
 
+    /** Skips previously resolved enum declarations. */
     override fun visitEnum(statement: EnumStatement): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Checks the enclosed declaration. */
     override fun visitExport(statement: ExportStatement): Optional<Type> {
         statement.stmt.accept(this)
         return Optional.empty()
     }
 
+    /** Checks the expression in statement position. */
     override fun visitExpressionStmt(statement: ExpressionStatement): Optional<Type> {
         if (statement.expression is AssignExpression) {
             statement.expression.accept(this)
@@ -689,6 +731,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.of(statement.expression.realType)
     }
 
+    /** Checks iterability and assigns the element type to the loop binding. */
     override fun visitFor(statement: ForStatement): Optional<Type> {
         val iterable = check(statement.expression)
         val element = when (iterable) {
@@ -705,6 +748,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return statement.block.accept(this)
     }
 
+    /** Checks the function body against its declared signature. */
     override fun visitFunctionStmt(statement: DefStatement): Optional<Type> {
         val function = statement.functionType ?: return Optional.empty()
         val body = requireNotNull(statement.body)
@@ -725,10 +769,12 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Propagates the enclosed expression's type. */
     override fun visitGroupingExpr(expression: GroupingExpression): Optional<Type> {
         return result(expression, check(expression.expression, expectedType))
     }
 
+    /** Resolves a name in its expected type context. */
     override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<Type> {
         val variable = currentContext.getVariable(expression.identifier.source)
         val functions = currentContext.getFunctions(expression.identifier.source)
@@ -745,6 +791,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         } else result(expression, type)
     }
 
+    /** Checks the condition and both reachable branch bodies. */
     override fun visitIf(statement: IfStatement): Optional<Type> {
         if (check(statement.condition) !== PrimitiveType.BOOLEAN) {
             fail(statement.condition, "condition.expected_bool")
@@ -754,10 +801,12 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Skips imports already bound to the module. */
     override fun visitUse(statement: UseStatement): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Checks the receiver and requires an integer index. */
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<Type> {
         val expectedOption = (expectedType as? AdtType)?.takeIf {
             it.declaration.id == prelude.option.id
@@ -778,10 +827,12 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return result(expression, elementType)
     }
 
+    /** Determines the literal's primitive type. */
     override fun visitLiteralExpr(expression: LiteralExpression): Optional<Type> {
         return result(expression, Literals.typeOf(expression.literal.type))
     }
 
+    /** Checks element compatibility and determines the list type. */
     override fun visitLiteralList(expression: LiteralListExpression): Optional<Type> {
         val expected = expectedType as? ListType
         if (expression.entries.isEmpty() && expected == null) {
@@ -815,10 +866,12 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Uses the signature established by the enclosing declaration. */
     override fun visitParameterStmt(statement: ParameterStatement): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Checks the updated operand and records its type. */
     override fun visitPostfixExpr(expression: PostfixExpression): Optional<Type> {
         expression.realType = check(expression.expression)
         val target = expression.expression as? IdentifierExpression
@@ -840,6 +893,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.of(expression.realType)
     }
 
+    /** Checks the operand of the unary operator. */
     override fun visitPrefix(expression: PrefixExpression): Optional<Type> {
         val type = check(expression.right)
         if (expression.operator.type == TokenType.NOT && type !== PrimitiveType.BOOLEAN ||
@@ -850,6 +904,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return result(expression, type)
     }
 
+    /** Resolves fields in sequence and records each receiver type. */
     override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<Type> {
         var receiver = expression.expression.accept(this).orElse(null) ?: return Optional.empty()
         val chain = mutableListOf(receiver)
@@ -870,6 +925,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return result(expression, receiver)
     }
 
+    /** Infers the callable signature and determines which outer bindings to capture. */
     override fun visitLambda(expression: LambdaExpression): Optional<Type> {
         val expected = expectedType as? LambdaType
         val previous = currentContext
@@ -939,10 +995,12 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return result(expression, LambdaType(parameters, returnType, TypeSyntax.interfaceFor(parameters.size)))
     }
 
+    /** Returns no separate type for this variant access node. */
     override fun visitEnumAccess(expression: EnumAccessExpression): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Checks the result against the enclosing function or inferred lambda signature. */
     override fun visitReturnStmt(statement: ReturnStatement): Optional<Type> {
         if (functionStack.isEmpty()) {
             fail(statement, "return.outside_function")
@@ -965,18 +1023,22 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Skips the previously checked field declaration. */
     override fun visitStruct(statement: StructStatement): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Returns the resolved annotation type. */
     override fun visitTypeAlias(statement: TypeStatement): Optional<Type> {
         return Optional.of(resolve(statement))
     }
 
+    /** Resolves and normalizes the alternatives. */
     override fun visitUnionType(statement: UnionTypeStatement): Optional<Type> {
         return Optional.of(UnionType.of(statement.types.map(::resolve)))
     }
 
+    /** Checks the initializer and updates the binding's inferred type. */
     override fun visitVariable(statement: VariableStatement): Optional<Type> {
         val declared = statement.type.orElse(null)?.let(::resolve)
         val name = statement.name.source
@@ -985,6 +1047,7 @@ class TypeCheckVisitor @JvmOverloads constructor(
         return Optional.empty()
     }
 
+    /** Checks the loop condition and body. */
     override fun visitWhile(statement: WhileStatement): Optional<Type> {
         if (check(statement.condition) !== PrimitiveType.BOOLEAN) {
             fail(statement.condition, "condition.expected_bool")

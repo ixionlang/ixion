@@ -1,3 +1,4 @@
+/** Returns true when the option contains a value. */
 pub def isSome[T](option: Option[T]): bool {
     return case option {
         Option::Some(_) => true,
@@ -5,10 +6,12 @@ pub def isSome[T](option: Option[T]): bool {
     }
 }
 
+/** Returns true when the option is empty. */
 pub def isNone[T](option: Option[T]): bool {
     return !isSome(option)
 }
 
+/** Returns the contained value or the supplied fallback for None. */
 pub def unwrapOr[T](option: Option[T], fallback: T): T {
     return case option {
         Option::Some(value) => value,
@@ -16,6 +19,7 @@ pub def unwrapOr[T](option: Option[T], fallback: T): T {
     }
 }
 
+/** Transforms a present value and propagates None without invoking the callback. */
 pub def map[T, U](option: Option[T], f: (T) => U): Option[U] {
     return case option {
         Option::Some(value) => Option::Some(f(value)),
@@ -23,6 +27,7 @@ pub def map[T, U](option: Option[T], f: (T) => U): Option[U] {
     }
 }
 
+/** Returns the callback result for Some and propagates None without nesting options. */
 pub def flatMap[T, U](option: Option[T], f: (T) => Option[U]): Option[U] {
     return case option {
         Option::Some(value) => f(value),

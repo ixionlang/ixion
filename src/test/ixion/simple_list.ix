@@ -1,5 +1,6 @@
 use <std>
 
+/** Builds an integer list by appending to an empty list and prints both examples. */
 pub def main(){
 
     let mut int_list = [1,2,3]

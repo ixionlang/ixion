@@ -23,11 +23,16 @@ import javax.tools.ToolProvider
 
 /** Real loopback requests exercise the native ABI, Ixion router and both code generators. */
 class HttpServerTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir lateinit var temporary: Path
 
+    /** Runs HTTP integration requests against the bytecode backend. */
     @Test fun server_via_bytecode() = exercise(false)
+
+    /** Runs HTTP integration requests against the compiled Java output. */
     @Test fun server_via_java() = exercise(true)
 
+    /** Verifies that invalid configuration and bind failures produce error results. */
     @Test fun configuration_and_bind_errors_are_results() {
         val unused = IxFunction1<com.kingmang.ixion.runtime.TupleValue, com.kingmang.ixion.runtime.TupleValue> {
             error("No request expected")
@@ -40,6 +45,7 @@ class HttpServerTest {
         }
     }
 
+    /** Rejects handlers that do not match the native request and response tuple types. */
     @Test fun native_handler_signature_is_checked() {
         Files.writeString(temporary.resolve("bad.ix"), """
             use <http_server>
@@ -50,6 +56,7 @@ class HttpServerTest {
         assertThrows(CompilerError::class.java) { IxApi().compile(temporary.toString(), "bad.ix") }
     }
 
+    /** Runs the HTTP request suite against the selected backend. */
     private fun exercise(java: Boolean) {
         val root = Files.createDirectory(temporary.resolve(if (java) "java" else "asm"))
         Files.createDirectories(root.resolve("web"))
@@ -186,6 +193,7 @@ class HttpServerTest {
         }
     }
 
+    /** Waits for the test server to accept requests. */
     private fun awaitReady(client: HttpClient, base: String, thread: Thread, failure: AtomicReference<Throwable>) {
         val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
         while (System.nanoTime() < deadline) {
@@ -202,6 +210,7 @@ class HttpServerTest {
         fail<Unit>("Server did not start")
     }
 
+    /** Additional route definitions used by the test server. */
     private val extraRoutes = """
         router::route("GET", "/users/:id/posts/:post", lambda (request) {
             return response::json(200, json::Value::Object(std::map(request.params, lambda (param) { return (param.name, json::Value::String(param.value)) })))

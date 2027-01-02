@@ -7,9 +7,12 @@ import com.kingmang.ixion.types.PrimitiveType.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
+/** Checks directed assignment, normalization and stable semantic type identities. */
 class TypeRelationsTest {
+    /** Generic declaration used to compare specialized type identities. */
     private val box = DeclarationId("domain/model", "Box", DeclarationKind.STRUCT)
 
+    /** Allows assignment to the top type without allowing arbitrary downcasts. */
     @Test
     fun any_is_only_an_expected_top_type() {
         assertTrue(TypeRelations.isAssignable(ANY, INT))
@@ -19,6 +22,7 @@ class TypeRelationsTest {
         assertFalse(TypeResolver.typesMatch(PrimitiveType.INT, PrimitiveType.ANY))
     }
 
+    /** Checks numeric widening has a direction and keeps boolean separate. */
     @Test
     fun numeric_widening_has_a_direction_and_keeps_bool_separate() {
         assertTrue(TypeRelations.isAssignable(INT, CHAR))
@@ -28,6 +32,7 @@ class TypeRelationsTest {
         assertFalse(TypeRelations.isAssignable(INT, BOOLEAN))
     }
 
+    /** Checks lists and generic products are invariant. */
     @Test
     fun lists_and_generic_products_are_invariant() {
         assertFalse(TypeRelations.isAssignable(ListType(ANY), ListType(INT)))
@@ -38,6 +43,7 @@ class TypeRelationsTest {
             ListType(PrimitiveType.INT)))
     }
 
+    /** Checks function parameters and result are invariant and names are irrelevant. */
     @Test
     fun function_parameters_and_result_are_invariant_and_names_are_irrelevant() {
         val left = FunctionType(listOf(INT), INT)
@@ -49,6 +55,7 @@ class TypeRelationsTest {
         assertTrue(TypeResolver.typesMatch(a, b))
     }
 
+    /** Verifies flattening, duplicate removal and elimination of the bottom type. */
     @Test
     fun union_normalization_flattens_deduplicates_and_removes_bottom() {
         val left = UnionType.of(listOf(INT, STRING))
@@ -60,6 +67,7 @@ class TypeRelationsTest {
         assertEquals(NEVER, UnionType.of(emptyList()))
     }
 
+    /** Prefers an exact union member and rejects ambiguous numeric widening. */
     @Test
     fun union_inclusion_prefers_exact_and_rejects_ambiguous_widening() {
         val numbers = UnionType.of(listOf(INT, FLOAT)) as UnionType
@@ -72,6 +80,7 @@ class TypeRelationsTest {
         assertFalse(TypeRelations.isAssignable(numbers, UnionType.of(listOf(INT, STRING))))
     }
 
+    /** Checks numeric joins and heterogeneous unions without falling back to the top type. */
     @Test
     fun common_type_uses_numeric_join_or_union_without_any_fallback() {
         assertEquals(FLOAT, TypeRelations.commonType(listOf(INT, NEVER, FLOAT)))
@@ -82,6 +91,7 @@ class TypeRelationsTest {
         assertFalse(TypeRelations.isAssignable(ANY, ListType(UnresolvedType("Missing"))))
     }
 
+    /** Checks recursive substitution, parameter scope and union normalization. */
     @Test
     fun substitution_is_recursive_scoped_and_normalizes_unions() {
         val t = TypeParameter(box, 0, "T")
@@ -94,6 +104,7 @@ class TypeRelationsTest {
             TupleType(listOf(INT, INT))), result)
     }
 
+    /** Mutates constructor inputs to verify that semantic keys retain stable snapshots. */
     @Test
     fun semantic_keys_snapshot_collections() {
         val arguments = arrayListOf<Type>(INT)
@@ -108,6 +119,7 @@ class TypeRelationsTest {
         assertThrows(UnsupportedOperationException::class.java) { (applied.arguments as MutableList).clear() }
     }
 
+    /** Verifies that module-qualified identity remains stable as fields are resolved. */
     @Test
     fun nominal_identity_is_module_qualified_and_stable_during_resolution() {
         val first = StructType("Box", arrayListOf(), arrayListOf(), box)
@@ -125,6 +137,7 @@ class TypeRelationsTest {
         assertEquals(AppliedType(box), first.identity)
     }
 
+    /** Checks specialized struct identity includes arguments in declaration order. */
     @Test
     fun specialized_struct_identity_includes_arguments_in_declaration_order() {
         val type = StructType("Box", arrayListOf(), arrayListOf("T"), box)
@@ -134,6 +147,7 @@ class TypeRelationsTest {
         assertEquals(AppliedType(box, listOf(INT)), ints.identity)
     }
 
+    /** Checks layout is independent of semantic identity. */
     @Test
     fun layout_is_independent_of_semantic_identity() {
         assertEquals("(ID)V", JvmTypeLayout.methodDescriptor(listOf(INT, DOUBLE), UNIT))

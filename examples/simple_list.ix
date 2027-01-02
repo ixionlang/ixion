@@ -1,5 +1,6 @@
 use <std>
 
+/** Demonstrates the legacy push operation rejected by immutable list implementations. */
 pub def main(){
 
     let int_list = [1,2,3]

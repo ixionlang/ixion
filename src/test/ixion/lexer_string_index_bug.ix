@@ -1,9 +1,11 @@
 use <std>
 
+/** Supplies a temporary list for indexing the result of a function call. */
 def numbers() : int[] {
     return [10, 20, 30]
 }
 
+/** Exercises indexing on strings and list expressions. */
 pub def main() {
     let mut source = "abc"
     std::println(source[0])

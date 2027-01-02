@@ -1,13 +1,16 @@
 use <std>
 
+/** A token record used by the scanner fixture. */
 type Token = struct {
     kind : int
 }
 
+/** Contains a token to exercise nested field selection. */
 type Wrapper = struct {
     token : Token
 }
 
+/** Reads fields through direct and nested receivers. */
 pub def main() {
     let mut token = Token(1)
     if token.kind == 1 {

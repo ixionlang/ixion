@@ -10,7 +10,9 @@ import com.kingmang.ixion.types.PrimitiveType
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
+/** Checks constant folding at numeric and character boundaries. */
 class OptimizationVisitorsTest {
+    /** Shared location for synthetic syntax nodes. */
     private val position = Position(3, 7)
 
     /** Builds a checked boolean variable at a known source position. */
@@ -27,6 +29,7 @@ class OptimizationVisitorsTest {
     private fun literal(type: TokenType, source: String, checkedType: PrimitiveType): Expression =
         LiteralExpression(position, Token(type, 3, 7, source)).also { it.realType = checkedType }
 
+    /** Checks signed 32-bit overflow during constant folding. */
     @Test fun integer_folding_wraps_at_signed_32_bit_boundaries() {
         fun int(value: Int) = literal(TokenType.INT, value.toString(), PrimitiveType.INT)
         fun assertFold(left: Int, op: TokenType, right: Int, expected: Int) {
@@ -50,6 +53,7 @@ class OptimizationVisitorsTest {
         }
     }
 
+    /** Verifies conversion of character literals to code units before integer addition. */
     @Test fun integer_folding_widens_char_to_its_code_unit_before_addition() {
         val max = literal(TokenType.INT, Int.MAX_VALUE.toString(), PrimitiveType.INT)
         val digit = literal(TokenType.CHAR, "1", PrimitiveType.CHAR)
@@ -62,6 +66,7 @@ class OptimizationVisitorsTest {
         }
     }
 
+    /** Leaves character arithmetic intact even when the characters are digits. */
     @Test fun char_arithmetic_stays_unfolded_even_for_digits() {
         fun char(value: String) = literal(TokenType.CHAR, value, PrimitiveType.CHAR)
         for ((left, right) in listOf("a" to "b", "1" to "2")) {

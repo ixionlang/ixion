@@ -8,13 +8,21 @@ import java.io.Reader
 import java.lang.String
 import org.apache.commons.text.StringEscapeUtils
 
+/** Scans Ixion source from a reader, tracking one-based line and column numbers. */
 class LexerImpl(input: Reader) : Lexer {
+    /** Reads the file into memory before scanning. */
     constructor(file: File) : this(file.readText().reader())
 
+    /** Character stream with pushback for operator and comment lookahead. */
     private val reader: PushbackReader = PushbackReader(input, 5)
+
+    /** Line containing the next character. */
     private var line: Int = 1
+
+    /** Column of the next character. */
     private var col: Int = 1
 
+    /** Skips whitespace and comments and returns the next token or an explicit EOF token. */
     override fun tokenize(): Token {
         skipWhitespace()
 
@@ -45,9 +53,11 @@ class LexerImpl(input: Reader) : Lexer {
         return consumeOperatorToken(startLine, startCol)
     }
 
+    /** Returns the position of the next unread character. */
     override fun position(): Position =
         Position(this.line, this.col)
 
+    /** Consumes whitespace and comments up to the next token. */
     private fun skipWhitespace() {
         while (true) {
             val currentChar = peek()
@@ -60,6 +70,7 @@ class LexerImpl(input: Reader) : Lexer {
         }
     }
 
+    /** Consumes a comment if the slash starts one, leaving division untouched otherwise. */
     private fun handleComment(): Boolean {
         val nextChar = peekNext()
 
@@ -73,6 +84,7 @@ class LexerImpl(input: Reader) : Lexer {
         return false
     }
 
+    /** Skips a line comment up to a newline or end of input. */
     private fun skipSingleLineComment() {
         advance()
         advance()
@@ -82,6 +94,7 @@ class LexerImpl(input: Reader) : Lexer {
         }
     }
 
+    /** Consumes a block comment and reports its starting line if unterminated. */
     private fun skipMultiLineComment() {
         advance()
         advance()
@@ -99,6 +112,7 @@ class LexerImpl(input: Reader) : Lexer {
         advance()
     }
 
+    /** Reads a quoted character and its escape sequence if present. */
     private fun consumeCharToken(line: Int, col: Int): Token {
         advance()
 
@@ -137,6 +151,7 @@ class LexerImpl(input: Reader) : Lexer {
         return Token(TokenType.CHAR, line, col, charValue.toString())
     }
 
+    /** Consumes one character and updates the source coordinates. */
     private fun advance(): Char {
         try {
             val charCode = reader.read()
@@ -158,6 +173,7 @@ class LexerImpl(input: Reader) : Lexer {
         }
     }
 
+    /** Reads a name and checks whether its spelling is reserved. */
     private fun consumeIdentifierToken(line: Int, col: Int): Token {
         val word = buildString {
             do {
@@ -167,6 +183,7 @@ class LexerImpl(input: Reader) : Lexer {
         return Token(find(word) ?: TokenType.IDENTIFIER, line, col, word)
     }
 
+    /** Reads a numeric literal and determines its token kind from its spelling. */
     private fun consumeNumberToken(line: Int, col: Int): Token {
         val sb = StringBuilder()
         fun digits() {
@@ -197,6 +214,7 @@ class LexerImpl(input: Reader) : Lexer {
         return Token(kind, line, col, sb.toString())
     }
 
+    /** Reads a quoted string and decodes escape sequences. */
     private fun consumeStringToken(line: Int, col: Int): Token {
         advance()
 
@@ -215,6 +233,7 @@ class LexerImpl(input: Reader) : Lexer {
         return Token(TokenType.STRING, line, col, escapedString)
     }
 
+    /** Recognizes punctuation and operators using lookahead. */
     private fun consumeOperatorToken(line: Int, col: Int): Token {
         val currentChar = peek()
         val nextChar = peekNext()
@@ -238,18 +257,22 @@ class LexerImpl(input: Reader) : Lexer {
         return Token(TokenType.ERROR, line, col, currentChar.toString())
     }
 
+    /** Checks whether a character can begin an identifier. */
     private fun isAlpha(c: Char): Boolean {
         return Character.isLetter(c) || c == '_'
     }
 
+    /** Checks whether a character can continue an identifier. */
     private fun isAlphaNumeric(c: Char): Boolean {
         return isAlpha(c) || isDigit(c)
     }
 
+    /** Recognizes decimal digits. */
     private fun isDigit(c: Char): Boolean {
         return c in '0'..'9'
     }
 
+    /** Inspects the current character without consuming it. */
     private fun peek(): Char {
         try {
             val charCode = reader.read()
@@ -265,6 +288,7 @@ class LexerImpl(input: Reader) : Lexer {
         }
     }
 
+    /** Inspects the character following the current one without advancing. */
     private fun peekNext(): Char {
         try {
             val firstChar = reader.read()

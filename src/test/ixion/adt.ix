@@ -1,12 +1,15 @@
 use <std>
 
+/** A numeric value that can hold either an integer or a float. */
 type number = int | float
 
+/** Demonstrates both alternatives of the numeric union. */
 pub def main(){
     print_type(10)
     print_type(10.0f)
 }
 
+/** Distinguishes the integer and floating-point cases of the numeric union. */
 def print_type(num : number){
     case num {
         int i => std::println("value " + i + " is integer")

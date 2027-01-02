@@ -12,7 +12,9 @@ import org.objectweb.asm.Type
 import org.objectweb.asm.commons.GeneratorAdapter
 import org.objectweb.asm.commons.Method
 
+/** Builds JVM class files for an analyzed Ixion module. */
 class BytecodeGenerator {
+    /** Generates the module class and its associated structure classes. */
     fun generate(compiler: IxApi, source: IxFile): Pair<ClassWriter, Map<StructType, ClassWriter>> {
         val writer = ClassWriter(CodegenVisitor.FLAGS)
         val owner = Type.getObjectType(FilenameUtils.removeExtension(source.fullRelativePath))
@@ -31,6 +33,7 @@ class BytecodeGenerator {
         return writer to visitor.getStructWriters()
     }
 
+    /** Emits the shared instance for a singleton value. */
     private fun emitSingleton(writer: ClassWriter, owner: Type) {
         val constructor = Method(Init, "()V")
         GeneratorAdapter(Opcodes.ACC_PUBLIC, constructor, null, null, writer).apply {
@@ -53,6 +56,7 @@ class BytecodeGenerator {
     }
 
     companion object {
+        /** Adds a string representation to the generated class. */
         fun addToString(writer: ClassWriter, struct: StructType, owner: Type) {
             val method = Method("toString", "()Ljava/lang/String;")
             val ga = GeneratorAdapter(Opcodes.ACC_PUBLIC, method, null, null, writer)

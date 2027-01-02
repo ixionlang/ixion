@@ -4,7 +4,15 @@ import com.kingmang.ixion.types.Type
 
 /** Maranget-style usefulness on a pattern matrix, including products and recursive lists. */
 class PatternCoverage {
+    /** Counts recursive analysis steps to limit expansion of the pattern matrix. */
     private var steps = 0
+
+    /**
+     * Finds a value matched by [vector] but absent from [rows].
+     *
+     * @return A printable witness, or null when the existing rows cover the candidate.
+     * @throws IllegalStateException If the analysis exceeds its depth or step limit.
+     */
     fun witness(
         rows: List<List<CoverPattern>>,
         vector: List<CoverPattern>,

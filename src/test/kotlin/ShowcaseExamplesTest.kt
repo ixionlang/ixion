@@ -11,8 +11,10 @@ import javax.tools.ToolProvider
 
 /** Run the actual showcase files with both backends, without network or user input. */
 class ShowcaseExamplesTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir lateinit var temporary: Path
 
+    /** Runs each selected example through both backends and checks its output. */
     @TestFactory fun showcase_examples(): List<DynamicTest> {
         val expected = mapOf(
             "quicksort" to "[-2, 1, 3, 3, 5, 8, 9]\n[8, 3, 5, 3, -2, 9, 1]\n[]",

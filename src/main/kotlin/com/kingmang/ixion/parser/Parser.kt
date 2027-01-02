@@ -13,17 +13,22 @@ import com.kingmang.ixion.parser.prefix.*
 import java.util.*
 
 /**
- * Parser for the Ixion
- * Converts tokens into an abstract syntax tree (AST)
+ * Parses Ixion statements and uses Pratt parsing for expressions.
+ *
+ * @param lexer Supplies tokens in source order.
  */
 class Parser(private val lexer: Lexer) {
+    /** Handlers for tokens that begin an expression. */
     val prefixParselets: MutableMap<TokenType?, PrefixParselet?> = HashMap()
+
+    /** Handlers for tokens that extend an existing expression. */
     val infixParselets: MutableMap<TokenType?, InfixParselet> = HashMap()
+
+    /** Buffered token source for lookahead and speculative parsing. */
     private val tokens = TokenStream(lexer)
 
     /**
-     * Constructor for Parser
-     * @param tokens The lexer providing tokens to parse
+     * Registers the expression handlers and their binding powers.
      */
     init {
         // Register infix parsers for operators and accessors
@@ -198,6 +203,7 @@ class Parser(private val lexer: Lexer) {
         return TypeAliasStatement(pos, name, parseUnion(), declaredGenerics)
     }
 
+    /** Reads the generic parameter names of a declaration. */
     private fun parseTypeParameters(): List<Token> {
         if (!match(TokenType.LBRACK)) {
             return emptyList()
@@ -258,7 +264,7 @@ class Parser(private val lexer: Lexer) {
             returnType = parseUnion()
         }
 
-        // Parse lambda body - всегда блок
+        // A lambda body is always a block.
         val body = parseBlock()
 
         return LambdaExpression(pos, parameters, returnType ?: TypeStatement.voidInstance(pos), body, returnType == null)
@@ -370,6 +376,7 @@ class Parser(private val lexer: Lexer) {
         return CaseExpression(pos, subject, branches)
     }
 
+    /** Attempts a parenthesized type pattern before committing to tuple syntax. */
     private fun parenthesizedTypePattern(): Pattern? = tokens.attempt {
         val start = peek()
         val type = try {
@@ -383,6 +390,7 @@ class Parser(private val lexer: Lexer) {
         TypePattern(Position(start.line, start.col), type, binding)
     }
 
+    /** Parses a branch pattern and its nested components. */
     private fun parsePattern(): Pattern {
         val start = peek()
         val pos = Position(start.line, start.col)
@@ -517,6 +525,7 @@ class Parser(private val lexer: Lexer) {
         return ParameterStatement(pos, name, type)
     }
 
+    /** Parses the loop binding, iterable expression and body. */
     private fun parseFor(): ForStatement {
         val pos = this.pos
         val name = consume(TokenType.IDENTIFIER, "Expected a binding after for.")
@@ -623,6 +632,7 @@ class Parser(private val lexer: Lexer) {
         return type
     }
 
+    /** Reads pipe-separated types and returns the single type directly when no pipe occurs. */
     fun parseUnion(): TypeStatement {
         val pos = Position(peek().line, peek().col)
         val types = arrayListOf(parseType())
@@ -632,11 +642,13 @@ class Parser(private val lexer: Lexer) {
         return if (types.size == 1) types.single() else UnionTypeStatement(pos, types)
     }
 
+    /** Reads a bracketed list of type arguments. */
     fun parseTypeArguments(): List<TypeStatement> {
         consume(TokenType.LBRACK, "Expected '[' before type arguments.")
         return remainingTypeArguments()
     }
 
+    /** Completes a type argument list after its opening bracket has been consumed. */
     fun remainingTypeArguments(): List<TypeStatement> {
         val types = arrayListOf<TypeStatement>()
         do {
@@ -646,6 +658,7 @@ class Parser(private val lexer: Lexer) {
         return types
     }
 
+    /** Looks past balanced brackets to distinguish specialization from indexing. */
     fun isTypeApplication(): Boolean {
         var depth = 1
         var offset = 0
@@ -685,6 +698,7 @@ class Parser(private val lexer: Lexer) {
      */
     fun consume(): Token = tokens.take()
 
+    /** Reads comma-separated expressions up to the specified closing token. */
     fun expressionsUntil(end: TokenType, message: String): MutableList<Expression> {
         val entries = mutableListOf<Expression>()
         while (!check(end)) {
@@ -725,6 +739,7 @@ class Parser(private val lexer: Lexer) {
         putInfix(token, BinaryOperatorParser(precedence, true))
     }
 
+    /** Source position at the parser cursor. */
     val pos: Position
         /**
          * Gets the current parsing position
@@ -769,6 +784,7 @@ class Parser(private val lexer: Lexer) {
         exit("[line ${token.line}] Parser error at $where: $message", 1)
     }
 
+    /** Inspects a token at the given distance without advancing. */
     fun lookAhead(distance: Int = 0): Token = tokens.peek(distance)
 
     /**

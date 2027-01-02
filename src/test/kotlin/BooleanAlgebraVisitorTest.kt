@@ -7,25 +7,38 @@ import kotlin.random.Random
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
+/** Checks size and equivalence rules for boolean rewrites. */
 class BooleanAlgebraVisitorTest {
+    /** Optimizer under test. */
     private val visitor = BooleanAlgebraVisitor()
+
+    /** Creates a token for a synthetic expression. */
     private fun token(type: TokenType, source: String = type.name) = Token(type, 1, 1, source)
 
+    /** Builds a reference to a boolean variable. */
     private fun variable(name: String): Expression =
         IdentifierExpression(null, token(TokenType.IDENTIFIER, name)).also { it.realType = PrimitiveType.BOOLEAN }
 
+    /** Builds a literal for the optimizer input. */
     private fun literal(value: Boolean): Expression =
         LiteralExpression(null, token(if (value) TokenType.TRUE else TokenType.FALSE, value.toString()))
             .also { it.realType = PrimitiveType.BOOLEAN }
 
+    /** Builds a boolean NOT expression for rewriting. */
     private fun not(right: Expression): Expression =
         PrefixExpression(null, token(TokenType.NOT, "!"), right).also { it.realType = PrimitiveType.BOOLEAN }
 
+    /** Builds a binary expression from test operands. */
     private fun binary(left: Expression, op: TokenType, right: Expression): Expression =
         BinaryExpression(null, left, token(op), right).also { it.realType = PrimitiveType.BOOLEAN }
 
+    /** Builds a boolean AND expression for rewriting. */
     private fun and(a: Expression, b: Expression) = binary(a, TokenType.AND, b)
+
+    /** Builds a boolean OR expression for rewriting. */
     private fun or(a: Expression, b: Expression) = binary(a, TokenType.OR, b)
+
+    /** Builds a boolean XOR expression for rewriting. */
     private fun xor(a: Expression, b: Expression) = binary(a, TokenType.XOR, b)
 
     /** Checks cancellation, idempotence, constants, and complemented output against known identities. */
@@ -71,6 +84,7 @@ class BooleanAlgebraVisitorTest {
         assertTreeEquals(numeric, visitor.rewriteExpression(numeric))
     }
 
+    /** Keeps the original expression on a cost tie and replaces it only for a smaller result. */
     @Test
     fun selects_smaller_output_and_keeps_original_on_equal_cost() {
         val a = variable("a")
@@ -134,6 +148,7 @@ class BooleanAlgebraVisitorTest {
         }
     }
 
+    /** Counts expression nodes to compare rewrite costs. */
     private fun nodeCount(expression: Expression): Int = when (expression) {
         is BinaryExpression -> 1 + nodeCount(expression.left) + nodeCount(expression.right)
         is PrefixExpression -> 1 + nodeCount(expression.right)

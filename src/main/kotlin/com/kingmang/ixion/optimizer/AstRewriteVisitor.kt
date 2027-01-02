@@ -47,9 +47,11 @@ abstract class AstRewriteVisitor : Visitor<Node> {
         return transformExpression(expression.accept(this) as Expression)
     }
 
+    /** Rewrites statements within a block while preserving its scope. */
     private fun rewriteBlock(block: BlockStatement): BlockStatement =
         rewriteStatement(block) as BlockStatement
 
+    /** Rewrites an identifier in a position that requires an identifier node. */
     private fun rewriteIdentifier(identifier: IdentifierExpression): IdentifierExpression =
         rewriteExpression(identifier) as IdentifierExpression
 

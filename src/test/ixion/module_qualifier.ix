@@ -1,6 +1,7 @@
 use <std>
 use <http>
 
+/** Calls the HTTP module's form encoder through its qualified name. */
 pub def main() {
     std::println(http::urlEncode("a b&c"))
 }

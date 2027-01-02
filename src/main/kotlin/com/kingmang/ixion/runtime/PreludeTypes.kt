@@ -9,6 +9,7 @@ import com.kingmang.ixion.types.TypeParameter
 
 /** Compatibility API for JVM clients compiled before prelude declarations moved to Ixion. */
 object PreludeTypes {
+    /** Creates a prelude declaration and builds its variants with scoped type parameters. */
     fun declaration(
         name: String,
         names: List<String>,
@@ -23,7 +24,12 @@ object PreludeTypes {
         }
     }
 
+    /** Parsed prelude shared by callers without a compilation session. */
     internal val defaults by lazy { PreludeLoader.load(IxApi()) }
+
+    /** Default declaration of the optional value type. */
     val option: AdtDeclaration get() = defaults.option
+
+    /** Builds an optional value type using the default prelude. */
     fun option(element: Type): AdtType = defaults.optionOf(element)
 }

@@ -1,6 +1,7 @@
 use <std>
 use <async>
 
+/** Starts a background task and polls its handle until completion. */
 pub def main() {
     let taskId = async::run(lambda (): void {
         async::sleep(300)

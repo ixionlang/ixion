@@ -1,5 +1,6 @@
 use <std>
 
+/** Attempts to index an integer to trigger a receiver diagnostic. */
 pub def main() {
     let mut source = 42
     std::println(source[0])

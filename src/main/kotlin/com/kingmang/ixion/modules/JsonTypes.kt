@@ -9,8 +9,13 @@ import com.kingmang.ixion.types.TupleType
 
 /** A nominal, immutable JSON tree shared by native code and both backends. */
 internal object JsonTypes {
+    /** Declaration shared by the recursive JSON variants. */
     private val declaration = AdtDeclaration(DeclarationId("<json>", "Value", DeclarationKind.ADT), emptyList())
+
+    /** Resolved JSON value type used by native functions. */
     val value = declaration.applied(emptyList())
+
+    /** Tuple type pairing an object key with a JSON value. */
     val member = TupleType(listOf(PrimitiveType.STRING, value))
     init {
         declaration.variants.addAll(listOf(
@@ -23,6 +28,7 @@ internal object JsonTypes {
         ))
     }
 
+    /** Supplies the Ixion signature of a native JSON operation. */
     @JvmOverloads
     fun signature(function: DefType, prelude: PreludeBindings = PreludeTypes.defaults) {
         val (parameters, returns) = when (function.name) {

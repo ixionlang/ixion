@@ -3,12 +3,14 @@ use <strings>
 use <types>
 use <response>
 
+/** Associates an HTTP method and path pattern with a handler. */
 pub type Route = struct {
     method: string,
     path: string,
     handler: (types::Request) => types::Response,
 }
 
+/** Builds a route and rejects empty or duplicate parameter names. */
 pub def route(method: string, path: string, handler: (types::Request) => types::Response): Route {
     let mut names: string[] = []
     for segment : strings::split(path, "/") {
@@ -24,6 +26,7 @@ pub def route(method: string, path: string, handler: (types::Request) => types::
     return Route(method, path, handler)
 }
 
+/** Looks up a captured path parameter by name and returns None if it is missing. */
 pub def param(request: types::Request, name: string): Option[string] {
     for entry : request.params {
         if (strings::equals(entry.name, name)) { return Option::Some(entry.value) }
@@ -32,6 +35,7 @@ pub def param(request: types::Request, name: string): Option[string] {
 }
 
 // Segment counts and empty segments are significant; parameters match one nonempty segment.
+/** Captures one nonempty segment per parameter and preserves empty literal segments. */
 pub def matchPath(pattern: string, path: string): Option[types::QueryParam[]] {
     let expected = strings::split(pattern, "/")
     let actual = strings::split(path, "/")
@@ -55,6 +59,7 @@ pub def matchPath(pattern: string, path: string): Option[types::QueryParam[]] {
     return Option::Some(params)
 }
 
+/** Invokes an exact literal match first, then tries parameterized paths in declaration order. */
 def find(routes: Route[], request: types::Request, method: string): Option[types::Response] {
     // Literal routes take precedence, regardless of declaration order.
     for entry : routes {
@@ -78,6 +83,7 @@ def find(routes: Route[], request: types::Request, method: string): Option[types
     return Option::None
 }
 
+/** Selects a handler, falling back from HEAD to GET. Returns 405 with allowed methods for a known path or 404 otherwise. */
 pub def dispatch(routes: Route[], request: types::Request): types::Response {
     // Explicit HEAD routes take precedence over the GET fallback.
     case find(routes, request, request.method) {
@@ -112,6 +118,7 @@ pub def dispatch(routes: Route[], request: types::Request): types::Response {
     return response::text(404, "Not Found")
 }
 
+/** Appends a method only on its first occurrence to preserve the order of the Allow header. */
 def addMethod(methods: string[], method: string): string[] {
     for existing : methods {
         if (strings::equals(existing, method)) { return methods }

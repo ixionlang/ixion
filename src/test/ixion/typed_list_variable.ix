@@ -1,5 +1,6 @@
 use <std>
 
+/** Iterates over an explicitly annotated integer list. */
 pub def main(){
     let mut list: int[] = [1, 2, 3]
     for item : list {

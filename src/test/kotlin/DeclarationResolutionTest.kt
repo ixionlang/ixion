@@ -15,10 +15,13 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
+/** Tests forward references, module visibility, aliases and overload selection. */
 class DeclarationResolutionTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir
     lateinit var temporary: Path
 
+    /** Writes a temporary entry module and its dependencies. */
     private fun project(source: String, modules: Map<String, String> = emptyMap()): Path {
         val root = Files.createTempDirectory(temporary, "project")
         Files.writeString(root.resolve("main.ix"), source.trimIndent())
@@ -30,6 +33,7 @@ class DeclarationResolutionTest {
         return root
     }
 
+    /** Runs analysis on the temporary project and collects diagnostics. */
     private fun analyze(source: String, modules: Map<String, String> = emptyMap()): Pair<IxApi, IxFile> {
         val root = project(source, modules)
         val api = IxApi()
@@ -38,6 +42,7 @@ class DeclarationResolutionTest {
         return api to file
     }
 
+    /** Checks the expected compiler failure and its reported details. */
     private fun assertError(source: String, fragment: String, modules: Map<String, String> = emptyMap(), code: Int? = null) {
         val root = project(source, modules)
         val api = IxApi()
@@ -51,6 +56,7 @@ class DeclarationResolutionTest {
         }
     }
 
+    /** Checks overloads resolve by arity and argument types on both backends. */
     @Test
     fun overloads_resolve_by_arity_and_argument_types_on_both_backends() {
         assertBackends("""
@@ -66,6 +72,7 @@ class DeclarationResolutionTest {
         """, "1\n42\nok")
     }
 
+    /** Checks duplicate overload signatures are rejected. */
     @Test
     fun duplicate_overload_signatures_are_rejected() {
         assertError("""
@@ -74,6 +81,7 @@ class DeclarationResolutionTest {
         """, "duplicate function signature c(int)")
     }
 
+    /** Checks aliases resolve forward through lists and flatten nested unions. */
     @Test
     fun aliases_resolve_forward_through_lists_and_flatten_nested_unions() {
         val (_, file) = analyze("""
@@ -89,6 +97,7 @@ class DeclarationResolutionTest {
         assertEquals(ListType(PrimitiveType.INT), file.rootContext.getVariableTyped<DefType>("consume")!!.returnType)
     }
 
+    /** Checks forward and mutually recursive struct fields resolve before bodies. */
     @Test
     fun forward_and_mutually_recursive_struct_fields_resolve_before_bodies() {
         val (_, file) = analyze("""
@@ -103,6 +112,7 @@ class DeclarationResolutionTest {
         assertSame(first, file.rootContext.getVariableTyped<DefType>("echo")!!.returnType)
     }
 
+    /** Checks recursive aliases are rejected with structured diagnostics. */
     @Test
     fun recursive_aliases_are_rejected_with_structured_diagnostics() {
         assertError("type A = A", "cyclic alias A -> A", code = 40)
@@ -117,12 +127,14 @@ class DeclarationResolutionTest {
         """, "cyclic alias", mapOf("dependency" to "use <main>\npub type B = main::A"), code = 40)
     }
 
+    /** Checks unresolved aliases and signature types are rejected before codegen. */
     @Test
     fun unresolved_aliases_and_signature_types_are_rejected_before_codegen() {
         assertError("type A = Missing[]", "Missing")
         assertError("def consume(value: Missing) {}", "Missing")
     }
 
+    /** Checks type and value names are independent. */
     @Test
     fun type_and_value_names_are_independent() {
         analyze("""
@@ -134,6 +146,7 @@ class DeclarationResolutionTest {
         """)
     }
 
+    /** Checks generic parameters are scoped and return types resolve. */
     @Test
     fun generic_parameters_are_scoped_and_return_types_resolve() {
         val (_, file) = analyze("""
@@ -150,6 +163,7 @@ class DeclarationResolutionTest {
         assertTrue(((file.rootContext.getType("Container") as StructType).parameters.single().second as ListType).element is TypeParameter)
     }
 
+    /** Checks duplicate and reserved type declarations are rejected. */
     @Test
     fun duplicate_and_reserved_type_declarations_are_rejected() {
         assertError("type Option = int", "reserved type Option", code = 40)
@@ -162,6 +176,7 @@ class DeclarationResolutionTest {
             mapOf("a/model" to "pub type A = int", "b/model" to "pub type B = string"), code = 40)
     }
 
+    /** Checks imported nominal identity is preserved and aliases can resolve forward. */
     @Test
     fun imported_nominal_identity_is_preserved_and_aliases_can_resolve_forward() {
         val modules = mapOf(
@@ -187,6 +202,7 @@ class DeclarationResolutionTest {
         """, "ReturnTypeMismatchException", modules)
     }
 
+    /** Checks private types cannot leak through exported aliases or nested fields. */
     @Test
     fun private_types_cannot_leak_through_exported_aliases_or_nested_fields() {
         assertError("""
@@ -203,6 +219,7 @@ class DeclarationResolutionTest {
         """, "exposes private type", code = 40)
     }
 
+    /** Checks any and list widening do not bypass static checks. */
     @Test
     fun any_and_list_widening_do_not_bypass_static_checks() {
         assertError("def narrow(value: any): int { return value }", "ReturnTypeMismatchException")
@@ -211,6 +228,7 @@ class DeclarationResolutionTest {
         assertError("def wrong(value: any): int[] { return value }", "ReturnTypeMismatchException")
     }
 
+    /** Checks forward types and calls execute on JVM and generated Java. */
     @Test
     fun forward_types_and_calls_execute_on_jvm_and_generated_java() {
         val source = """
@@ -223,6 +241,7 @@ class DeclarationResolutionTest {
         assertBackends(source, "42")
     }
 
+    /** Checks directed numeric and any coercions execute at all typed boundaries. */
     @Test
     fun directed_numeric_and_any_coercions_execute_at_all_typed_boundaries() {
         assertBackends("""
@@ -246,6 +265,7 @@ class DeclarationResolutionTest {
         """, "5.0\n2.0\n7\n8\n9.0\n3.140000104904175")
     }
 
+    /** Checks union widening converts the selected alternative and preserves exact matches. */
     @Test
     fun union_widening_converts_the_selected_alternative_and_preserves_exact_matches() {
         assertBackends("""
@@ -276,6 +296,7 @@ class DeclarationResolutionTest {
         """, "3.0\n2.0\n6.0\n4.0\n5.0\nunchanged")
     }
 
+    /** Checks imported structures and forward aliases execute on both backends. */
     @Test
     fun imported_structures_and_forward_aliases_execute_on_both_backends() {
         assertBackends("""
@@ -292,6 +313,7 @@ class DeclarationResolutionTest {
         """))
     }
 
+    /** Compares program output across bytecode and generated Java. */
     private fun assertBackends(source: String, expected: String, modules: Map<String, String> = emptyMap()) {
         for (java in listOf(false, true)) {
             val root = project(source, modules)

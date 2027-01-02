@@ -1,5 +1,6 @@
 package com.kingmang.ixion.exception
 
+/** Reports a JVM type missing from the compiler classpath. */
 class ExternNotFoundException : IxException(
     4,
     "Cannot load JVM type `{0}`.",

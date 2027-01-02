@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints a local integer with an inferred type. */
 pub def main(){
     let mut x = 42
     std::println(x)

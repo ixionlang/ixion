@@ -2,8 +2,17 @@ package com.kingmang.ixion.types
 
 /** Directed language-level relations. JVM representation is not evidence of assignability. */
 object TypeRelations {
+    /** Numeric promotion order from character through double precision. */
     private val numericOrder = listOf(PrimitiveType.CHAR, PrimitiveType.INT, PrimitiveType.FLOAT, PrimitiveType.DOUBLE)
 
+    /**
+     * Checks directed assignment after rejecting unresolved types. Every alternative of a source union
+     * must fit.
+     *
+     * @param expected Destination type of the binding or parameter.
+     * @param actual Type of the supplied value.
+     * @return Whether the value can be assigned without an explicit cast.
+     */
     fun isAssignable(expected: Type, actual: Type): Boolean {
         if (!isResolved(expected) || !isResolved(actual)) {
             return false
@@ -31,6 +40,7 @@ object TypeRelations {
         return canWiden(expected, actual)
     }
 
+    /** Checks that all nested type references have been resolved. */
     private fun isResolved(type: Type): Boolean = when (type) {
         is UnresolvedType -> false
         is AppliedType -> type.arguments.all(::isResolved)
@@ -41,6 +51,7 @@ object TypeRelations {
         else -> true
     }
 
+    /** Checks whether [actual] is numeric and no wider than [expected]. */
     fun canWiden(expected: Type, actual: Type): Boolean {
         val from = numericOrder.indexOf(actual)
         val to = numericOrder.indexOf(expected)
@@ -52,11 +63,12 @@ object TypeRelations {
         if (actual in expected.alternatives) {
             return actual
         }
-        return expected.alternatives.filter {
+        return expected.alternatives.singleOrNull {
             isAssignable(it, actual)
-        }.singleOrNull()
+        }
     }
 
+    /** Ignores never, joins numeric values at their widest type and forms a union for heterogeneous results. */
     fun commonType(types: Iterable<Type>): Type {
         val values = types.filter {
             it != PrimitiveType.NEVER
@@ -77,6 +89,7 @@ object TypeRelations {
         return UnionType.of(values)
     }
 
+    /** Replaces scoped parameters recursively and normalizes unions after substitution. */
     fun substitute(type: Type, arguments: Map<TypeParameter, Type>): Type = when (type) {
         is TypeParameter -> arguments[type] ?: type
         is AppliedType -> AppliedType(type.declaration, type.arguments.map {

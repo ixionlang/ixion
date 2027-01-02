@@ -4,10 +4,15 @@ import com.kingmang.ixion.lexer.Lexer
 import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
 
+/** Buffers lexer output for lookahead and rollback of speculative parses. */
 internal class TokenStream(private val lexer: Lexer) {
+    /** Tokens already read from the lexer but still available to the parser. */
     private val pending = ArrayDeque<Token>()
+
+    /** Tokens consumed during the active speculative parse. */
     private var checkpoint: MutableList<Token>? = null
 
+    /** Looks ahead by [offset] tokens, repeating EOF beyond the end of input. */
     fun peek(offset: Int = 0): Token {
         while (pending.size <= offset) {
             val last = pending.lastOrNull()
@@ -17,6 +22,7 @@ internal class TokenStream(private val lexer: Lexer) {
         return pending[offset]
     }
 
+    /** Removes the next token and records it for rollback when a checkpoint is active. */
     fun take(): Token {
         val token = peek()
         pending.removeFirst()

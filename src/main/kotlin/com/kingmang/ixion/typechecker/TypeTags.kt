@@ -12,13 +12,22 @@ import com.kingmang.ixion.types.UnionType
 
 /** A tag is a type expression; generic leaves are reified arguments of the enclosing function. */
 sealed interface TagExpression {
+    /** Literal fragment of a runtime type tag. */
     data class Text(val value: String) : TagExpression
+
+    /** Reference to a type argument supplied by the enclosing function. */
     data class Parameter(val name: String) : TagExpression
+
+    /** Fragments concatenated in order to form a compound tag. */
     data class Join(val parts: List<TagExpression>) : TagExpression
+
+    /** Alternatives normalized after runtime parameters have been substituted. */
     data class Union(val alternatives: List<TagExpression>) : TagExpression
 }
 
+/** Builds runtime type descriptions for generated code and native bindings. */
 object TypeTags {
+    /** Decomposes a type into constant fragments and runtime parameter references. */
     fun expression(type: Type): TagExpression {
         fun combine(prefix: String, args: List<Type>, suffix: String) = TagExpression.Join(
             listOf(TagExpression.Text(prefix)) + args.flatMapIndexed { i, arg ->
@@ -57,6 +66,7 @@ object TypeTags {
         }
     }
 
+    /** Renders a tag with placeholders for any unresolved generic parameters. */
     fun constant(type: Type): String {
         fun render(tag: TagExpression): String = when (tag) {
             is TagExpression.Text -> tag.value

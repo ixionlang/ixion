@@ -10,11 +10,19 @@ import com.kingmang.ixion.typechecker.TypeTags
 /** Strict JSON with lossless number literals, bounded nesting and no mutable foreign values. */
 @Suppress("unused")
 object JsonModule {
+    /** Runtime identity of a JSON value. */
     private const val TAG = "<json>::Value"
+
+    /** Nesting limit enforced when reading and writing JSON. */
     private const val MAX_DEPTH = 128
+
+    /** Grammar for JSON numbers preserved as text. */
     private val number = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+
+    /** Runtime tag for an object member tuple. */
     private val memberTag = TypeTags.constant(JsonTypes.member)
 
+    /** Parses one JSON document into a result carrying a value or diagnostic. */
     @JvmStatic
     fun parse(text: String): AdtValue = try {
         PreludeValues.ok(TAG, Parser(text).parse())
@@ -22,6 +30,7 @@ object JsonModule {
         PreludeValues.err(TAG, error.message ?: "Invalid JSON")
     }
 
+    /** Validates a JSON value and returns its encoded text or a diagnostic. */
     @JvmStatic
     fun stringify(value: AdtValue): AdtValue = try {
         val output = StringBuilder()
@@ -31,6 +40,7 @@ object JsonModule {
         PreludeValues.err("string", error.message ?: "Invalid JSON value")
     }
 
+    /** Looks up an object member, distinguishing a present JSON null from a missing key. */
     @JvmStatic
     fun get(value: AdtValue, key: String): AdtValue {
         if (value.variant == "Object") {
@@ -44,8 +54,10 @@ object JsonModule {
         return PreludeValues.none(TAG)
     }
 
+    /** Creates a value with the shared JSON tag and the supplied variant payload. */
     private fun node(variant: String, vararg fields: Any?) = AdtValue(TAG, variant, arrayOf(*fields))
 
+    /** Appends a validated JSON subtree while enforcing the nesting limit. */
     private fun write(value: AdtValue, out: StringBuilder, depth: Int) {
         require(depth <= MAX_DEPTH) {
             "JSON nesting exceeds $MAX_DEPTH"
@@ -93,6 +105,7 @@ object JsonModule {
         }
     }
 
+    /** Escapes and quotes a JSON string. */
     private fun quote(value: String, out: StringBuilder) {
         validateUnicode(value)
         out.append('"')
@@ -111,6 +124,7 @@ object JsonModule {
         out.append('"')
     }
 
+    /** Rejects unpaired UTF-16 surrogates. */
     private fun validateUnicode(value: String) {
         var i = 0
         while (i < value.length) {
@@ -127,8 +141,12 @@ object JsonModule {
         }
     }
 
+    /** Recursive descent reader for a single JSON document. */
     private class Parser(private val text: String) {
+        /** Index of the next unread UTF-16 code unit. */
         private var offset = 0
+
+        /** Reads exactly one value and rejects trailing non-whitespace input. */
         fun parse(): AdtValue {
             val value = value(0)
             whitespace()
@@ -138,12 +156,14 @@ object JsonModule {
             return value
         }
 
+        /** Consumes whitespace permitted by the JSON grammar. */
         private fun whitespace() {
             while (offset < text.length && text[offset] in " \t\r\n") {
                 offset++
             }
         }
 
+        /** Consumes [c] only when it is the next input character. */
         private fun take(c: Char): Boolean {
             whitespace()
             if (offset == text.length || text[offset] != c) {
@@ -153,12 +173,14 @@ object JsonModule {
             return true
         }
 
+        /** Requires [c] at the current offset and advances past it. */
         private fun expect(c: Char) {
             require(take(c)) {
                 "Expected '$c' at offset $offset"
             }
         }
 
+        /** Parses one nested value and rejects duplicate object keys. */
         private fun value(depth: Int): AdtValue {
             require(depth <= MAX_DEPTH) {
                 "JSON nesting exceeds $MAX_DEPTH"
@@ -215,6 +237,7 @@ object JsonModule {
             }
         }
 
+        /** Consumes a fixed JSON keyword and returns its associated value. */
         private fun keyword(word: String, value: AdtValue): AdtValue {
             require(text.startsWith(word, offset)) {
                 "Invalid JSON value at offset $offset"
@@ -223,6 +246,7 @@ object JsonModule {
             return value
         }
 
+        /** Decodes a quoted JSON string and checks its Unicode representation. */
         private fun string(): String {
             expect('"')
             val value = StringBuilder()

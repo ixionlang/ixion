@@ -10,6 +10,7 @@ import com.kingmang.ixion.runtime.PreludeBindings
 
 /** Bootstrap type declarations without recursively importing the prelude or emitting a JVM class. */
 internal object PreludeLoader {
+    /** Loads and resolves the bundled prelude for the compilation session. */
     fun load(api: IxApi): PreludeBindings {
         val source = checkNotNull(SourceFile.library("prelude")) { "Missing stdlib/prelude.ix" }
         val file = IxFile("", "", "<prelude>", source)

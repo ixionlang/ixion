@@ -1,5 +1,6 @@
 use <std>
 
+/** Demonstrates iteration and a condition-controlled loop. */
 pub def main(){
     // for loop
     let mut list = [1,2,3,4,5]

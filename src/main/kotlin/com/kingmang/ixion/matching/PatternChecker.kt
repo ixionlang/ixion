@@ -10,19 +10,28 @@ import com.kingmang.ixion.types.Type
 import com.kingmang.ixion.types.TypeParameter
 import com.kingmang.ixion.types.UnionType
 
+/** Validates a pattern against its subject and builds runtime tests and coverage information together. */
 class PatternChecker(
     private val resolve: (TypeStatement) -> Type,
     private val lookup: (String) -> Type?,
     private val fail: (Pattern, String) -> Nothing
 ) {
+    /** Types referenced by indexed runtime tests. */
     private val tags = arrayListOf<Type>()
+
+    /** Variables to extract after a successful match. */
     private val bindings = arrayListOf<PatternBinding>()
+
+    /** Names already bound within the pattern. */
     private val names = hashSetOf<String>()
+
+    /** Builds the decision plan for [pattern] given a subject of type [expected]. */
     fun check(pattern: Pattern, expected: Type): PatternPlan {
         val (test, cover) = compile(pattern, expected, "")
         return PatternPlan(test, tags.toList(), bindings.toList(), cover)
     }
 
+    /** Records an extraction path and rejects repeated binding names. */
     private fun bind(pattern: Pattern, name: String, type: Type, path: String) {
         if (!names.add(name)) {
             fail(pattern, "pattern.duplicate_binding: $name")
@@ -30,13 +39,19 @@ class PatternChecker(
         bindings.add(PatternBinding(name, type, path))
     }
 
+    /** Returns the index of a type in the plan's tag table. */
     private fun tag(type: Type): Int {
         tags.add(type)
         return tags.lastIndex
     }
 
+    /** Appends one extraction step to the path from the subject. */
     private fun path(base: String, part: String) = if (base.isEmpty()) part else "$base.$part"
+
+    /** Returns a diagnostic name for a named or structural type. */
     private fun named(node: TypeStatement): String = node.identifier?.source ?: "<structural type>"
+
+    /** Resolves a pattern's owner using the expected subject type. */
     private fun owner(pattern: Pattern, node: TypeStatement, expected: Type): Type {
         if (node.form != TypeForm.NAME) {
             fail(pattern, "pattern.expected_nominal_type")
@@ -57,6 +72,7 @@ class PatternChecker(
         }
     }
 
+    /** Checks for type parameters that still require specialization. */
     private fun generic(type: Type): Boolean = when (type) {
         is TypeParameter -> true
         is AdtType -> type.arguments.any(::generic)
@@ -69,6 +85,7 @@ class PatternChecker(
         else -> false
     }
 
+    /** Checks whether the two types can describe a common value. */
     private fun overlap(a: Type, b: Type): Boolean = when {
         a is TypeParameter || b is TypeParameter -> true
         a is AdtType && b is AdtType -> a.declaration.id == b.declaration.id && (generic(a) || generic(b))
@@ -79,6 +96,7 @@ class PatternChecker(
         else -> false
     }
 
+    /** Recursively builds the executable test and its coverage pattern at the same path. */
     private fun compile(pattern: Pattern, expected: Type, at: String): Pair<PatternTest, CoverPattern> {
         if (expected is UnionType && pattern !is WildcardPattern && pattern !is BindingPattern) {
             val alternatives = expected.alternatives.toList()
@@ -291,6 +309,7 @@ class PatternChecker(
         }
     }
 
+    /** Determines the type used to compare a pattern literal. */
     private fun literalType(pattern: LiteralPattern): Type {
         val value = pattern.value
         if (value is UnitExpression) {
@@ -301,9 +320,11 @@ class PatternChecker(
     }
 
     companion object {
+        /** Describes one alternative of a union for coverage analysis. */
         fun unionConstructor(type: Type) =
             CoverConstructor("type:${TypeTags.constant(type)}", TypeTags.constant(type), listOf(type))
 
+        /** Describes a variant and its specialized payload for coverage analysis. */
         fun adtConstructor(type: AdtType, variant: AdtVariant) = CoverConstructor(
             "variant:${variant.name}",
             "${type.declaration.id.name}::${variant.name}",
@@ -311,6 +332,7 @@ class PatternChecker(
                 it.second
             })
 
+        /** Describes the fields of a tuple or structure as a single constructor. */
         fun productConstructor(type: Type) = CoverConstructor(
             "product:${TypeTags.constant(type)}", type.name, when (type) {
                 is TupleType -> type.elements
@@ -321,8 +343,13 @@ class PatternChecker(
             }
         )
 
+        /** Represents the empty list in the coverage matrix. */
         fun nilConstructor() = CoverConstructor("nil", "[]", emptyList())
+
+        /** Decomposes a nonempty list into its head and remaining list. */
         fun consConstructor(type: ListType) = CoverConstructor("cons", "[_, .._]", listOf(type.element, type))
+
+        /** Checks whether a recursive type admits a finite value. */
         private fun inhabitable(
             type: Type,
             active: Set<Type> = emptySet(),
@@ -359,6 +386,7 @@ class PatternChecker(
             }
         }
 
+        /** Enumerates constructors for a closed domain, returning null for open domains. */
         fun universe(type: Type): List<CoverConstructor>? = when (type) {
             is UnionType -> type.alternatives.filter {
                 inhabitable(it)

@@ -1,8 +1,10 @@
 use <std>
 use <strings>
 
+/** Numeric category used by the example scanner. */
 type TokenType = int
 
+/** A token record used by the scanner fixture. */
 type Token = struct {
     typo : TokenType
     name : string
@@ -10,6 +12,7 @@ type Token = struct {
     end : int
 }
 
+/** Returns the character at the requested offset or an empty string outside the source. */
 def char_at(source : string, index : int) : string {
     if index < 0 || index >= std::len(source) {
         return ""
@@ -17,6 +20,7 @@ def char_at(source : string, index : int) : string {
     return source[index]
 }
 
+/** Tests whether a string equals any of the candidate strings. */
 def contains(value : string, choices : string[]) : bool {
     for choice : choices {
         if strings::equals(value, choice) {
@@ -26,14 +30,17 @@ def contains(value : string, choices : string[]) : bool {
     return false
 }
 
+/** Recognizes a single decimal digit. */
 def is_digit(value : string) : bool {
     return contains(value, ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"])
 }
 
+/** Recognizes an ASCII letter or underscore as an identifier character. */
 def is_alpha(value : string) : bool {
     return contains(strings::toLowerCase(value), ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "_"])
 }
 
+/** Scans one token at the given offset, retaining its source range even when escapes are decoded. */
 def next_token(source : string, start : int) : Token {
     let mut cursor = start
     let mut current = char_at(source, cursor)
@@ -149,6 +156,7 @@ def next_token(source : string, start : int) : Token {
     return Token(8, "Unexpected character: " + current, start, start + 1)
 }
 
+/** Scans successive tokens from the input source. */
 def lex(source : string) {
     let mut cursor = 0
     let mut running = true
@@ -164,6 +172,7 @@ def lex(source : string) {
     }
 }
 
+/** Runs the example scanner on sample input. */
 pub def main() {
     lex("let x = 42 + 3.5 // ok\nx >= 2")
 }

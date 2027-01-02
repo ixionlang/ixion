@@ -18,7 +18,9 @@ import org.objectweb.asm.Opcodes.ASM9
 import java.lang.reflect.Modifier.isFinal as javaModifierFinal
 import java.lang.reflect.Modifier.isPrivate as javaModifierPrivate
 
+/** Exercises data types, pattern matching and evaluation order across the JVM and Java backends. */
 class DataLanguageTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir lateinit var temporary: Path
 
     /** Verifies that semantic analysis simplifies the checked AST only when optimization is enabled. */
@@ -77,6 +79,7 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, expected, optimize = optimize)
     }
 
+    /** Compares integer overflow behavior with optimization enabled and disabled. */
     @Test fun integer_overflow_agrees_with_and_without_optimization() {
         val source = """
             use <std>
@@ -91,6 +94,7 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, expected, optimize = optimize)
     }
 
+    /** Verifies that rounding the result does not truncate the exponent before evaluation. */
     @Test
     fun exponentiation_preserves_exponent_precision_before_rounding_the_result() {
         val source = """
@@ -107,6 +111,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Verifies that promotion preserves operand precision and evaluation order. */
     @Test
     fun numeric_promotion_preserves_precision_and_evaluation_order() {
         val source = """
@@ -130,6 +135,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Compares character remainder operations on UTF-16 code units with and without optimization. */
     @Test fun char_remainder_uses_code_units_with_and_without_optimization() {
         for (optimize in listOf(false, true)) {
             val root = project("""
@@ -144,6 +150,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Follows nested field types after substituting arguments in declaration order. */
     @Test
     fun nested_fields_follow_the_applied_types_in_declaration_order() {
         val source = """
@@ -164,6 +171,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Stops resolution at the first invalid receiver to avoid cascading field errors. */
     @Test
     fun field_lookup_stops_at_the_first_invalid_receiver() {
         for (path in listOf("missing.value", "value.value.missing")) {
@@ -184,12 +192,15 @@ class DataLanguageTest {
         }
     }
 
+    /** Writes a temporary entry module and its dependencies. */
     private fun project(source: String, modules: Map<String, String> = emptyMap()): Path {
         val root = Files.createTempDirectory(temporary, "data")
         Files.writeString(root.resolve("program.ix"), source.trimIndent())
         modules.forEach { (name, text) -> root.resolve("$name.ix").also { Files.createDirectories(it.parent); Files.writeString(it, text.trimIndent()) } }
         return root
     }
+
+    /** Compiles the fixture with the requested backend and optimization settings. */
     private fun compile(root: Path, java: Boolean, optimize: Boolean = false): String {
         val api = IxApi()
         val name = if (java) api.compileToJava(root.toString(), "program.ix", optimize) else api.compile(root.toString(), "program.ix", optimize)
@@ -201,6 +212,8 @@ class DataLanguageTest {
         }
         return name
     }
+
+    /** Runs the fixture and compares its output with the expected text. */
     private fun execute(source: String, expected: String, modules: Map<String, String> = emptyMap(), optimize: Boolean = false) {
         for (java in listOf(false, true)) {
             val root = project(source, modules)
@@ -214,6 +227,8 @@ class DataLanguageTest {
             }
         }
     }
+
+    /** Checks that compilation fails with the requested diagnostic category. */
     private fun reject(source: String, category: String) {
         val root = project(source)
         val api = IxApi()
@@ -224,6 +239,8 @@ class DataLanguageTest {
             assertTrue(error.errorData.filterNotNull().all { it.line > 0 })
         }
     }
+
+    /** Verifies that Option works with native lists and skips callbacks for None. */
     @Test fun source_option_module_handles_native_lists_and_skips_absent_callbacks() {
         execute("""
             use <std>
@@ -243,6 +260,7 @@ class DataLanguageTest {
         """, "true\ntrue\n-1\nSome(true)\nNone()\nSome(11)\nNone()", optimize = true)
     }
 
+    /** Exercises JSON operations through Result and checks propagation of errors. */
     @Test fun source_result_module_preserves_errors_and_works_with_json() {
         execute("""
             use <std>
@@ -267,6 +285,7 @@ class DataLanguageTest {
         """, "true\ntrue\n-1\nOk(14)\nErr(offline)\nOk(true)\nErr(offline)")
     }
 
+    /** Verifies that bundled modules share the prelude and compile once per project. */
     @Test fun source_modules_share_prelude_and_compile_once_per_project() {
         val root = project("""
             use <option>
@@ -289,6 +308,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Checks that project modules cannot replace a bundled module's dependencies. */
     @Test fun source_library_dependencies_are_isolated_from_project_modules() {
         execute("""
             use <std>
@@ -302,10 +322,12 @@ class DataLanguageTest {
         """, "42\n7\n0", mapOf("option" to "pub def value(): int { return 42 }"))
     }
 
+    /** Evaluates nested case expressions over a recursive algebraic type. */
     @Test fun recursive_adt_and_nested_case() {
         execute(Files.readString(Path.of("src/test/ixion/conformance/valid/recursive-adt.ix")), "3")
     }
 
+    /** Checks for a JVM lookupswitch instruction and verifies guarded fallback behavior. */
     @Test fun integer_case_uses_lookup_switch_and_preserves_guarded_matching() {
         val root = project("""
             use <std>
@@ -354,6 +376,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Exercises a nonreturning default branch in integer switch dispatch. */
     @Test fun integer_lookup_switch_preserves_a_never_default_expression() {
         val root = project("""
             use <std>
@@ -377,6 +400,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Exercises a nonreturning lambda branch in integer switch dispatch. */
     @Test fun integer_lookup_switch_preserves_a_never_lambda_arm() {
         val root = project("""
             use <std>
@@ -400,6 +424,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Destructures nested Option and Result values built with generic constructors. */
     @Test fun option_result_generic_constructors_and_nested_patterns() {
         execute("""
             use <std>
@@ -420,6 +445,8 @@ class DataLanguageTest {
             }
         """, "42\n0\n-1\n7")
     }
+
+    /** Verifies single subject evaluation, guard order and early returns. */
     @Test fun guard_order_single_subject_evaluation_and_early_return() {
         execute("""
             use <std>
@@ -436,6 +463,8 @@ class DataLanguageTest {
             def main() { std::println(compute()) }
         """, "subject\n3\n13")
     }
+
+    /** Checks that runtime type tags survive generic function calls. */
     @Test fun generic_functions_reify_adt_parameters() {
         execute("""
             use <std>
@@ -450,6 +479,8 @@ class DataLanguageTest {
             }
         """, "42\nok\n7")
     }
+
+    /** Combines tuple destructuring, structure updates and list patterns. */
     @Test fun tuples_structs_updates_and_list_patterns() {
         execute("""
             use <std>
@@ -475,6 +506,8 @@ class DataLanguageTest {
             }
         """, "12\n1\n42\n42\n7\n0\n7\n8")
     }
+
+    /** Matches generic values through unions and the top type. */
     @Test fun reified_generic_types_in_union_and_any_patterns() {
         execute("""
             use <std>
@@ -493,6 +526,8 @@ class DataLanguageTest {
         """, "integer\ntext\n1\n0")
         reject("def f(value: any): int { return case value { int number => 1, } }", "match.non_exhaustive")
     }
+
+    /** Tracks outer mutations to verify short-circuit evaluation inside case expressions. */
     @Test fun mutable_outer_variables_and_short_circuit_keep_case_evaluation_order() {
         execute("""
             use <std>
@@ -507,6 +542,8 @@ class DataLanguageTest {
             }
         """, "5\n5\nfalse")
     }
+
+    /** Verifies that a recursive generic call does not generate unbounded specializations. */
     @Test fun recursive_generic_functions_do_not_generate_infinite_specializations() {
         execute("""
             use <std>
@@ -517,6 +554,8 @@ class DataLanguageTest {
             def main() { std::println(grow(0, 4)) }
         """, "42")
     }
+
+    /** Resolves an exported recursive type and aliases from an importing module. */
     @Test fun exported_recursive_adt_and_aliases() {
         execute("""
             use <std>
@@ -535,6 +574,8 @@ class DataLanguageTest {
             pub type Tree[T] = enum { Leaf(value: T), Branch(left: Tree[T], right: Tree[T]), }
         """))
     }
+
+    /** Exercises snapshot capture and lambda calls beyond the fixed-arity interfaces. */
     @Test fun function_types_lambdas_capture_snapshots_and_support_arbitrary_arity() {
         execute("""
             use <std>
@@ -554,6 +595,8 @@ class DataLanguageTest {
             }
         """, "1\n6\n15\n8")
     }
+
+    /** Checks that lambdas retain generic tags and handle their own early returns. */
     @Test fun lambdas_capture_reified_types_and_case_returns_stay_in_the_lambda() {
         execute("""
             use <std>
@@ -572,6 +615,8 @@ class DataLanguageTest {
             }
         """, "42")
     }
+
+    /** Expects diagnostics for negative recursion and incorrect type argument counts. */
     @Test fun negative_recursion_and_invalid_type_arity_are_diagnosed() {
         reject("type Bad = enum { Wrap(consume: (Bad) => int), }", "negative recursive occurrence")
         reject("type Negative[T] = struct { consume: (T) => int } type Bad = enum { Wrap(value: Negative[Bad]), }", "negative recursive occurrence")
@@ -579,6 +624,8 @@ class DataLanguageTest {
         reject("def f(value: Option) {}", "expects 1 arguments")
         reject("def f() { let mut n = 1 let bad = lambda (): int { n = 2 return n } }", "mutation.immutable_binding")
     }
+
+    /** Verifies that optimization retains the match plans built by the type checker. */
     @Test fun optimized_data_expressions_preserve_checked_match_plans() {
         execute("""
             use <std>
@@ -590,6 +637,7 @@ class DataLanguageTest {
         """, "3", optimize = true)
     }
 
+    /** Checks the order of numeric widening, erasure and function-valued field updates. */
     @Test fun generic_widening_happens_before_erasure_and_function_updates() {
         execute("""
             use <std>
@@ -609,6 +657,8 @@ class DataLanguageTest {
             }
         """, "1.0\n1.0\n3.0\n4.0\n5.0")
     }
+
+    /** Inspects JVM descriptors for unit values, lists and hidden type tag arguments. */
     @Test
     fun generated_method_descriptors_preserve_unit_lists_and_hidden_type_tags() {
         val source = """
@@ -636,6 +686,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Checks that double-width captures do not overlap nested lambda locals. */
     @Test
     fun nested_lambdas_keep_double_captures_and_local_slots_separate() {
         val source = """
@@ -654,6 +705,7 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, "11.0\n1.5", optimize = optimize)
     }
 
+    /** Exercises suffix parsing and trailing commas across expression forms. */
     @Test
     fun numeric_suffixes_and_trailing_commas_are_consistent() {
         val source = """
@@ -668,6 +720,7 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, "2\n11.0\nInfinity", optimize = optimize)
     }
 
+    /** Returns a unit argument from a named function. */
     @Test
     fun unit_parameter_can_be_returned_from_a_named_function() {
         val source = """
@@ -678,6 +731,7 @@ class DataLanguageTest {
         for (optimize in listOf(false, true)) execute(source, "()", optimize = optimize)
     }
 
+    /** Distinguishes a stored unit value from a path that never returns. */
     @Test fun unit_is_a_data_value_and_never_contributes_no_result() {
         execute("""
             use <std>
@@ -696,6 +750,8 @@ class DataLanguageTest {
         """, "unit\n()\n42")
         reject("use <std> def main() { std::panic(1) }", "call.argument_type")
     }
+
+    /** Exercises initialization and reassignment of mutable locals. */
     @Test fun let_declarations_and_local_reassignment() {
         execute("""
             use <std>
@@ -714,6 +770,7 @@ class DataLanguageTest {
         reject("def main() { var value = 1 }", "name.unknown: var")
     }
 
+    /** Checks that product updates and appends preserve their inputs. */
     @Test fun immutable_product_and_append_conformance() {
         execute(Files.readString(Path.of("src/test/ixion/conformance/valid/immutable-update.ix")), "1\n10")
         execute(Files.readString(Path.of("src/test/ixion/conformance/valid/list-aliasing.ix")), "2\n3")
@@ -721,6 +778,7 @@ class DataLanguageTest {
         reject("use <std> def main() { let values = [1] std::push(values, 2) }", "list.immutable")
     }
 
+    /** Compares normalized union tags inside generic algebraic values. */
     @Test fun generic_union_tags_are_canonical_inside_adt_values() {
         execute("""
             use <std>
@@ -737,6 +795,7 @@ class DataLanguageTest {
         reject("def unsafe[T](value: T | int): int { return case value { T x => 1, int x => 2, } }", "pattern.overlapping_generic_union")
     }
 
+    /** Verifies block isolation and legal shadowing by branch patterns. */
     @Test fun nested_blocks_do_not_leak_bindings_and_patterns_can_shadow_outer_values() {
         execute("""
             use <std>
@@ -758,6 +817,8 @@ class DataLanguageTest {
         """, "1\n42\n7\n8")
         reject("def main() { if true { let inner = 1 } let outside = inner }", "name.unknown")
     }
+
+    /** Tracks side effects to detect repeated or reordered field and receiver evaluation. */
     @Test fun functional_updates_evaluate_base_and_fields_once_in_source_order() {
         execute("""
             use <std>
@@ -771,6 +832,7 @@ class DataLanguageTest {
         """, "base\n20\n10\n30")
     }
 
+    /** Exercises literal and structural patterns across the supported subject types. */
     @Test fun literal_and_structural_type_patterns_cover_all_supported_domains() {
         execute("""
             use <std>
@@ -792,6 +854,7 @@ class DataLanguageTest {
         """, "1\n3\n4\n2\n5\n7\n-8")
     }
 
+    /** Parses a return value beginning on the following line. */
     @Test fun return_expression_may_start_on_the_next_line() {
         execute("""
             use <std>
@@ -803,6 +866,7 @@ class DataLanguageTest {
         """, "42")
     }
 
+    /** Verifies that returns inside exhaustive branches exit the enclosing function. */
     @Test fun exhaustive_case_statements_return_from_the_enclosing_function() {
         execute("""
             use <std>
@@ -820,6 +884,8 @@ class DataLanguageTest {
             }
         """, "42\n0\n()")
     }
+
+    /** Checks types and side-effect order in loops nested inside case branches. */
     @Test fun loops_inside_case_blocks_keep_types_and_effect_order() {
         execute("""
             use <std>
@@ -837,6 +903,7 @@ class DataLanguageTest {
         """, "6\n1\n2")
     }
 
+    /** Runs the same data expressions through both command-line backends. */
     @Test fun both_cli_targets_compile_and_execute_the_new_data_language() {
         val examples = mapOf(
             "recursive-adt.ix" to "3",
@@ -858,6 +925,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Checks optional indexing and replacement at valid and out-of-range positions. */
     @Test fun safe_list_indexing_and_updates_cover_all_boundaries() {
         execute("""
             use <std>
@@ -885,6 +953,7 @@ class DataLanguageTest {
         """, "10\n20\n-1\n-1\n-1\n10\n-1\n42\ntrue\ntrue\n[10, 20]")
     }
 
+    /** Checks callback inference and preservation of source lists. */
     @Test fun functional_list_api_infers_callback_types_and_preserves_sources() {
         execute("""
             use <std>
@@ -906,6 +975,7 @@ class DataLanguageTest {
         """, "[1, 2, 3]\n[1, 2, 3, 4]\n[2, 4, 6, 8]\n[6, 8]\n24\n2\n[1, 2, 3, 5]\n[1, 2, 3]")
     }
 
+    /** Verifies one ordered callback per element and no invocations for empty lists. */
     @Test fun callbacks_run_once_per_element_in_order_and_empty_lists_do_not_call_them() {
         execute("""
             use <std>
@@ -924,6 +994,7 @@ class DataLanguageTest {
         """, "1\n2\n3\n[2, 3, 4]\n1\n2\n3\n[2, 3]\n1\n2\n3\n123\n[]\n[]\n42\n[1, 2, 3]\n[1, 2, 3]")
     }
 
+    /** Checks runtime element tags on empty and nested generic list results. */
     @Test fun generic_list_results_keep_reified_tags_including_empty_and_nested_lists() {
         execute("""
             use <std>
@@ -950,6 +1021,7 @@ class DataLanguageTest {
         """, "7\n0\ntrue\n2\n1.0\ntrue")
     }
 
+    /** Compares list snapshots observed by iterators, rest patterns and closures. */
     @Test fun iteration_rest_and_closures_observe_immutable_list_snapshots() {
         execute("""
             use <std>
@@ -970,6 +1042,7 @@ class DataLanguageTest {
         """, "1\n2\n[1, 2, 11, 12]\n[1, 2]\n[1, 2]\n[2, 11, 12, 99]\n[2, 11, 12]\n[1, 2, 11, 12]")
     }
 
+    /** Tracks argument evaluation order and count for safe indexing and replacement. */
     @Test fun safe_index_and_update_arguments_are_evaluated_once_in_source_order() {
         execute("""
             use <std>
@@ -983,6 +1056,7 @@ class DataLanguageTest {
         """, "source\nindex\n4\nsource\nindex\nvalue\n1")
     }
 
+    /** Exercises inference for empty lists and function values passed to list operations. */
     @Test fun contextual_empty_lists_and_function_values_work_with_the_functional_api() {
         execute("""
             use <std>
@@ -1005,6 +1079,7 @@ class DataLanguageTest {
         """, "[3, 6]\n0\n7\n12\ntrue", optimize = true)
     }
 
+    /** Rejects mutation, implicit option unwrapping and incompatible list element types. */
     @Test fun list_api_rejects_mutation_implicit_unwrapping_and_invariant_mismatches() {
         reject("def main() { let mut xs = [1] xs[0] = 2 }", "mutation.index")
         reject("use <std> def main() { let xs = [1] std::pop(xs) }", "list.immutable")
@@ -1017,6 +1092,7 @@ class DataLanguageTest {
         reject("use <std> def main() { std::concat([], []) }", "type.empty_list")
     }
 
+    /** Checks that assignment branches yield unit and cannot supply another result type. */
     @Test fun assignment_branches_have_unit_results_and_cannot_be_used_as_values() {
         execute("""
             use <std>
@@ -1032,6 +1108,7 @@ class DataLanguageTest {
         reject("def main() { let mut number = 1 let bad = (number = 2) }", "assignment.expression")
     }
 
+    /** Inspects generated classes and fields for the modifiers required by immutable products. */
     @Test fun generated_products_are_final_with_private_final_fields() {
         val source = "type Point = struct { x: int, y: int } def create(): Point { return Point(1, 2) } def main() {}"
         for (java in listOf(false, true)) {
@@ -1051,6 +1128,7 @@ class DataLanguageTest {
         }
     }
 
+    /** Verifies that uninhabited types have valid layouts and introduce no spurious coverage gaps. */
     @Test fun empty_types_have_legal_layouts_and_do_not_add_missing_patterns() {
         execute("""
             use <std>
@@ -1062,6 +1140,7 @@ class DataLanguageTest {
         reject("def f(value: Option[never]): int { return case value { Option::Some(x) => 1, Option::None => 0, } }", "match.unreachable")
     }
 
+    /** Requires coverage of each product combination and list shape. */
     @Test fun all_product_combinations_and_list_shapes_must_be_covered() {
         reject("def f(value: (bool, bool)): int { return case value { (true, _) => 1, (false, true) => 2, } }", "match.non_exhaustive")
         reject("def f(value: int[]): int { return case value { [] => 0, [first] => first, } }", "match.non_exhaustive")
@@ -1069,6 +1148,7 @@ class DataLanguageTest {
         reject("def f(value: bool): int { if value { return 1 } }", "ReturnTypeMismatchException")
     }
 
+    /** Checks coverage of nested boolean alternatives in the presence of guards. */
     @Test fun nested_bool_coverage_and_guards_are_checked() {
         reject(Files.readString(Path.of("src/test/ixion/conformance/invalid/incomplete-pattern.ix")), "match.non_exhaustive")
         reject("""
@@ -1079,6 +1159,8 @@ class DataLanguageTest {
         reject("def f(value: bool): int { return case value { _ => 1, true => 2, } }", "match.unreachable")
         reject("def f(value: Option[int]): int { return case value { Option::Some(x) if 1 => x, Option::None => 0, } }", "match.guard_type")
     }
+
+    /** Rejects malformed variants, payloads and bindings before code generation. */
     @Test fun invalid_variants_payloads_and_bindings_fail_before_codegen() {
         reject("def main() { let x: Option[int] = Option::Some(\"bad\") }", "constructor.field_type")
         reject("def main() { let x = Option::None }", "type.cannot_infer")

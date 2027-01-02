@@ -1,5 +1,6 @@
 use <std>
 
+/** Selects the first candidate and removes its multiples before continuing recursively. */
 def sieve(values: int[]): int[] {
     return case values {
         [] => [],
@@ -9,6 +10,7 @@ def sieve(values: int[]): int[] {
     }
 }
 
+/** Prints primes selected by the recursive sieve. */
 def main() {
     let mut candidates: int[] = []
     for n : std::range(2, 31) {

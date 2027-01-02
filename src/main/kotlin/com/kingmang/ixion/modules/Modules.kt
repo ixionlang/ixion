@@ -12,7 +12,9 @@ import java.lang.reflect.Method
 import org.objectweb.asm.Type
 import com.kingmang.ixion.types.Type as LanguageType
 
+/** Maps native module names to JVM implementations and Ixion signatures. */
 object Modules {
+    /** Registry of built-in module implementations. */
     val modules: MutableMap<String?, Class<*>?> = HashMap()
 
     init {
@@ -24,6 +26,7 @@ object Modules {
         modules["json"] = JsonModule::class.java
     }
 
+    /** Builds callable declarations for the public operations of a native module. */
     @JvmStatic
     @JvmOverloads
     fun getExports(module: String?, prelude: PreludeBindings = PreludeTypes.defaults): MutableList<DefType?> {
@@ -63,6 +66,7 @@ object Modules {
         return exports
     }
 
+    /** Returns the type declarations exported by a built-in module. */
     fun getTypes(module: String): Map<String, LanguageType> =
         if (module == "json") mapOf("Value" to JsonTypes.value) else emptyMap()
 
@@ -106,6 +110,7 @@ object Modules {
         }
     }
 
+    /** Derives ordered parameter names and types from a reflected JVM method. */
     private fun getPairs(method: Method): ArrayList<Pair<String, LanguageType>> {
         val parameters = ArrayList<Pair<String, LanguageType>>()
         for (p in method.parameterTypes) {
@@ -114,6 +119,7 @@ object Modules {
         return parameters
     }
 
+    /** Translates a JVM class into its corresponding Ixion type. */
     private fun mapJavaType(type: Class<*>): LanguageType {
         return when (type) {
             Integer.TYPE,

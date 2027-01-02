@@ -1,5 +1,7 @@
+/** A pair of integer coordinates used to exercise immutable fields. */
 type Point = struct { x: int, y: int }
 
+/** Attempts to mutate a structure field through a mutable binding. */
 def main() {
     let mut value = Point(1, 2)
     value.x = 10

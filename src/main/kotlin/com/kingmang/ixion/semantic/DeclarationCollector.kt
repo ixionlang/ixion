@@ -27,10 +27,16 @@ class DeclarationCollector @JvmOverloads constructor(
     private val files: Collection<IxFile>,
     private val prelude: PreludeBindings? = PreludeLoader.load(api)
 ) {
+    /** Declarations indexed separately for each source module. */
     private val declarations = IdentityHashMap<IxFile, Map<String, Statement>>()
+
+    /** Resolved alias bodies cached by syntax node. */
     private val aliases = IdentityHashMap<TypeAliasStatement, Type>()
+
+    /** Active alias expansion path used to diagnose circular references. */
     private val visitingAliases = ArrayList<TypeAliasStatement>()
 
+    /** Registers declarations across modules before resolving their signatures. */
     fun collect() {
         files.forEach(::installPrelude)
         files.forEach(::register)
@@ -76,6 +82,7 @@ class DeclarationCollector @JvmOverloads constructor(
         validatePublicSignatures()
     }
 
+    /** Connects imported names to declarations published by their modules. */
     fun bindExports() {
         files.forEach(::publishExports)
         files.forEach { file ->
@@ -97,6 +104,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Checks that exported signatures expose only accessible types. */
     fun validatePublicSignatures() {
         val owners = files.associateBy {
             it.fullRelativePath
@@ -179,6 +187,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Checks recursive data declarations for invalid recursive occurrences. */
     private fun validateRecursion() {
         for (file in files) {
             for (node in declarations.getValue(file).values) {
@@ -256,6 +265,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Makes prelude declarations available in a module's root scope. */
     private fun installPrelude(file: IxFile) {
         for ((name, type) in prelude?.exports ?: return) {
             file.rootContext.addType(name, type)
@@ -263,6 +273,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Installs the qualified constructors for a resolved algebraic declaration. */
     private fun registerConstructors(file: IxFile, name: String, declaration: AdtDeclaration) {
         for (variant in declaration.variants) {
             file.rootContext.addVariable(
@@ -272,6 +283,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Resolves variant payloads in the enum's type parameter scope. */
     private fun resolveEnum(file: IxFile, node: EnumStatement) {
         val declaration = (file.rootContext.getType(node.name.source) as AdtType).declaration
         val parameters = declaration.parameters.associateBy {
@@ -294,6 +306,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Reserves module names before resolving forward references. */
     private fun register(file: IxFile) {
         val entries = linkedMapOf<String, Statement>()
         declarations[file] = entries
@@ -389,6 +402,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Checks a proposed declaration name and records it if available. */
     private fun claim(file: IxFile, entries: MutableMap<String, Statement>, name: String, node: Statement): Boolean {
         if (name in entries || BuiltinNames.lookup(name) != null ||
             name == "unit" || name == "never" || prelude?.exports?.containsKey(name) == true
@@ -400,6 +414,7 @@ class DeclarationCollector @JvmOverloads constructor(
         return true
     }
 
+    /** Validates the type parameter names of a declaration. */
     private fun checkParameters(file: IxFile, node: Statement, names: List<String>) {
         if (names.size != names.distinct().size || names.any {
             BuiltinNames.lookup(it) != null
@@ -408,6 +423,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Resolves structure field types against the registered declarations. */
     private fun resolveStruct(file: IxFile, node: StructStatement) {
         val type = file.rootContext.getType(node.name.source) as? StructType ?: return
         val parameters =
@@ -422,6 +438,7 @@ class DeclarationCollector @JvmOverloads constructor(
         })
     }
 
+    /** Builds the parameter and return types of a function overload. */
     private fun resolveFunction(file: IxFile, node: DefStatement) {
         val function = node.functionType ?: return
         val parameters =
@@ -441,12 +458,14 @@ class DeclarationCollector @JvmOverloads constructor(
         } ?: PrimitiveType.UNIT
     }
 
+    /** Checks for duplicate field names within a product. */
     private fun checkFields(file: IxFile, node: Statement, names: List<String>) {
         if (names.distinct().size != names.size) {
             TypeDeclarationException().send(api, file.sourceFile, node, "duplicate field or parameter")
         }
     }
 
+    /** Expands an alias and detects cycles using the active resolution path. */
     private fun resolveAlias(file: IxFile, node: TypeAliasStatement): Type {
         aliases[node]?.let {
             return it
@@ -478,6 +497,7 @@ class DeclarationCollector @JvmOverloads constructor(
         return type
     }
 
+    /** Resolves type syntax in the module and its current type parameter scope. */
     private fun resolve(file: IxFile, node: TypeStatement, parameters: Map<String, TypeParameter> = emptyMap()): Type {
         return TypeSyntax.resolve(node, { name, syntax ->
             parameters[name] ?: lookup(file, name, syntax)
@@ -486,6 +506,7 @@ class DeclarationCollector @JvmOverloads constructor(
         })
     }
 
+    /** Finds a named type and follows alias references when necessary. */
     private fun lookup(file: IxFile, name: String, node: TypeStatement): Type {
         file.rootContext.getType(name)?.let {
             return it
@@ -517,6 +538,7 @@ class DeclarationCollector @JvmOverloads constructor(
         return UnresolvedType(name)
     }
 
+    /** Populates the public value, function and type tables for a module. */
     private fun publishExports(file: IxFile) {
         file.exports.clear()
         file.exportedFunctions.clear()
@@ -548,6 +570,7 @@ class DeclarationCollector @JvmOverloads constructor(
         }
     }
 
+    /** Extracts the public name of an exportable declaration. */
     private fun exportedName(node: Statement): String? = when (node) {
         is StructStatement -> node.name.source
         is EnumStatement -> node.name.source

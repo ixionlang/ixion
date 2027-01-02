@@ -1,5 +1,6 @@
 use <std>
 
+/** Compares iteration with explicit and inferred list types. */
 pub def main(){
     let mut a : int[] = [1, 2, 3]
     for i : a {

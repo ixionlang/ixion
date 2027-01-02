@@ -1,5 +1,6 @@
 use <std>
 
+/** Checks that appending leaves the original list unchanged. */
 def main() {
     let before = [1, 2]
     let after = std::append(before, 3)

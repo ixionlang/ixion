@@ -4,6 +4,7 @@ import com.kingmang.ixion.ast.*
 
 /** Lexical free-name analysis; patterns and declarations introduce bindings in their own scope. */
 object FreeVariables {
+    /** Collects references to outer bindings that must be captured by a lambda. */
     fun of(expression: LambdaExpression): Set<String> {
         val free = linkedSetOf<String>()
         fun walkExpr(node: Expression, bound: Set<String>, walkBlock: (BlockStatement, Set<String>) -> Unit) {

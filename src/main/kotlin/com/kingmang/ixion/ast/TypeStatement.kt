@@ -6,6 +6,7 @@ import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
 import java.util.*
 
+/** Parsed type syntax before resolution into a semantic type. */
 open class TypeStatement(
     pos: Position?,
     val identifier: Token?,
@@ -16,11 +17,13 @@ open class TypeStatement(
     val components: List<TypeStatement> = emptyList(),
     val result: TypeStatement? = null
 ) : Statement(pos) {
+    /** Delegates to [StatementVisitor.visitTypeAlias]. */
     override fun <R> accept(visitor: StatementVisitor<R>): R {
         return visitor.visitTypeAlias(this)
     }
 
     companion object {
+        /** Creates a synthetic void annotation at the supplied location. */
         fun voidInstance(loc: Position): TypeStatement {
             return TypeStatement(
                 loc,
@@ -31,6 +34,8 @@ open class TypeStatement(
         }
     }
 }
+
+/** Distinguishes named, list, tuple and function type syntax. */
 enum class TypeForm {
     NAME, LIST, TUPLE, FUNCTION
 }

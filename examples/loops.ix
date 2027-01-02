@@ -1,5 +1,6 @@
 use <std>
 
+/** Demonstrates iteration and a condition-controlled loop. */
 pub def main(){
 
     for i : std::range(7,10) {

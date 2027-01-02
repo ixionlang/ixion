@@ -7,12 +7,18 @@ import org.junit.jupiter.api.io.TempDir
 import java.nio.file.Files
 import java.nio.file.Path
 
+/** Checks syntax tree shapes and parser errors for data expressions. */
 class DataSyntaxTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir lateinit var temporary: Path
+
+    /** Parses a temporary source file for syntax assertions. */
     private fun parse(source: String): List<Statement> {
         Files.writeString(temporary.resolve("syntax.ix"), source.trimIndent())
         return IxApi().parse(temporary.toString(), "", "syntax.ix").statements
     }
+
+    /** Distinguishes ordered pattern nodes from explicit type applications in the syntax tree. */
     @Test fun ordered_patterns_and_specialization_have_distinct_syntax_nodes() {
         val nodes = parse("""
             type Tree[T] = enum { Empty, Leaf(value: T), }
@@ -47,6 +53,8 @@ class DataSyntaxTest {
         assertTrue(match.branches.all { it.pattern.end.line >= it.pattern.position.line })
         assertTrue(match.branches[0].pattern.position.line < match.branches[1].pattern.position.line)
     }
+
+    /** Expects parser diagnostics for malformed variants, rest patterns and empty returns. */
     @Test fun malformed_variants_rest_patterns_and_empty_returns_have_parser_diagnostics() {
         for ((source, message) in listOf(
             "type Empty = enum {}" to "at least one variant",

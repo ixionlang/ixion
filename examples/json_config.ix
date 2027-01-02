@@ -2,6 +2,7 @@ use <std>
 use <json>
 
 // Missing fields and fields of the wrong type both use the default.
+/** Greets the configured user or a guest when the name is absent or has the wrong type. */
 def greeting(config: json::Value): string {
     return case json::get(config, "name") {
         Option::Some(json::Value::String(name)) => "Hello, " + name + "!",
@@ -9,6 +10,7 @@ def greeting(config: json::Value): string {
     }
 }
 
+/** Parses a JSON document and prints a greeting or an invalid input message. */
 def readConfig(text: string) {
     case json::parse(text) {
         Result::Ok(config) => { std::println(greeting(config)) },
@@ -16,6 +18,7 @@ def readConfig(text: string) {
     }
 }
 
+/** Exercises JSON parsing, fallback values and serialization. */
 def main() {
     readConfig("{\u0022name\u0022:\u0022Ixion\u0022}")
     readConfig("{}")

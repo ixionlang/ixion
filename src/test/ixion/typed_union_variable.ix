@@ -1,5 +1,6 @@
 use <std>
 
+/** Assigns an integer to a local union of integers and strings. */
 pub def main(){
     type Num = int | string
     let mut x: Num = 5

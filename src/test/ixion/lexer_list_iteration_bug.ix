@@ -1,5 +1,6 @@
 use <std>
 
+/** Returns the first string encountered during iteration. */
 def first(source : string[]) : string {
     for character : source {
         return character
@@ -7,10 +8,12 @@ def first(source : string[]) : string {
     return ""
 }
 
+/** Supplies a temporary iterable for the loop regression test. */
 def values() : string[] {
     return ["a", "b"]
 }
 
+/** Exercises repeated iteration and loops over temporary values. */
 pub def main() {
     let mut source = values()
     std::println(first(source))

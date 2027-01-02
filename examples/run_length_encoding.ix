@@ -1,7 +1,9 @@
 use <std>
 
+/** A repeated integer and its consecutive occurrence count. */
 type Run = struct { value: int, count: int }
 
+/** Extends the current run until the value changes or the input ends. */
 def collect(values: int[], current: Run): Run[] {
     return case values {
         [] => [current],
@@ -10,6 +12,7 @@ def collect(values: int[], current: Run): Run[] {
     }
 }
 
+/** Groups adjacent equal integers into runs, preserving their order. */
 def encode(values: int[]): Run[] {
     return case values {
         [] => [],
@@ -17,6 +20,7 @@ def encode(values: int[]): Run[] {
     }
 }
 
+/** Prints the encoded runs and checks the empty input case. */
 def main() {
     let runs = encode([4, 4, 4, 2, 2, 7, 4, 4])
     for run : runs {

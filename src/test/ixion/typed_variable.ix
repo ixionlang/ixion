@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints values with explicit scalar type annotations. */
 pub def main(){
     let mut x: int = 42
     std::println(x)

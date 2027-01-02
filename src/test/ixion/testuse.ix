@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints a greeting for the supplied name. */
 pub def greet(name : string) {
     std::println("Hello " + name)
 }

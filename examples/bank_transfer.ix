@@ -1,8 +1,11 @@
 use <std>
 
+/** An account owner and the balance before or after a transfer. */
 type Account = struct { owner: string, balance: int }
+/** Updated sender and receiver accounts returned together. */
 type Transfer = struct { sender: Account, receiver: Account }
 
+/** Validates the amount and balance before returning updated account copies. */
 def transfer(sender: Account, receiver: Account, amount: int): Result[Transfer, string] {
     if amount <= 0 {
         return Result::Err("Amount must be positive")
@@ -16,6 +19,7 @@ def transfer(sender: Account, receiver: Account, amount: int): Result[Transfer, 
     ))
 }
 
+/** Prints the transfer outcome or the reason it was rejected. */
 def report(result: Result[Transfer, string]) {
     case result {
         Result::Ok(accounts) => {
@@ -26,6 +30,7 @@ def report(result: Result[Transfer, string]) {
     }
 }
 
+/** Exercises successful and rejected transfers. */
 def main() {
     let alice = Account("Alice", 1000)
     let bob = Account("Bob", 200)

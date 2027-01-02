@@ -1,11 +1,13 @@
 use <std>
 
+/** Combines the value before a postfix increment with the updated local value. */
 def increment(value : int) : int {
     let mut local = value
     let mut before = local++
     return before + local
 }
 
+/** Checks postfix values and stack balance during iteration. */
 pub def main() {
     let mut cursor = 0
     while cursor < 2 {

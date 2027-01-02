@@ -9,11 +9,16 @@ import java.io.File
 import java.lang.reflect.Method
 import java.net.URLClassLoader
 
+/** Exercises the Ixion lexer example through its compiled JVM entry points. */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class LexerTokenTest {
+    /** Class loader for the compiled lexer example. */
     private lateinit var loader: URLClassLoader
+
+    /** Reflected entry point for scanning one token. */
     private lateinit var nextToken: Method
 
+    /** Compiles the lexer example and loads its generated entry points. */
     @BeforeAll
     fun compileLexer() {
         val name = IxApi().compile(System.getProperty("user.dir"), "src/test/ixion/lexer.ix")
@@ -21,17 +26,20 @@ class LexerTokenTest {
         nextToken = loader.loadClass(name).getMethod("_next_token", String::class.java, Int::class.javaPrimitiveType)
     }
 
+    /** Releases the generated lexer classes after the suite. */
     @AfterAll
     fun closeLoader() {
         if (::loader.isInitialized) loader.close()
     }
 
+    /** Checks empty input and trivia reach EOF. */
     @Test
     fun empty_input_and_trivia_reach_eof() {
         assertEquals(listOf(Token(9, "", 0, 0)), scan(""))
         assertEquals(listOf(Token(9, "", 4, 4)), scan(" \t\r\n"))
     }
 
+    /** Distinguishes keywords from identifiers and decimal points from adjacent tokens. */
     @Test
     fun keywords_identifiers_and_decimal_boundaries() {
         assertEquals(
@@ -40,6 +48,7 @@ class LexerTokenTest {
         )
     }
 
+    /** Verifies longest-match tokenization of operators with shared prefixes. */
     @Test
     fun operators_use_longest_match() {
         assertEquals(
@@ -48,6 +57,7 @@ class LexerTokenTest {
         )
     }
 
+    /** Exercises empty block comments and line comments ending at EOF. */
     @Test
     fun comments_include_empty_blocks_and_eof() {
         val source = "/**/let/* text\nmore */x// end"
@@ -58,6 +68,7 @@ class LexerTokenTest {
         assertEquals(listOf(Token(9, "", 5, 5)), scan("//end"))
     }
 
+    /** Checks strings decode escapes and preserve source offsets. */
     @Test
     fun strings_decode_escapes_and_preserve_source_offsets() {
         val source = "\"hi\\n\\t\\r\\\"\\\\\""
@@ -65,6 +76,7 @@ class LexerTokenTest {
         assertEquals(listOf(Token(5, "", 0, 2), Token(9, "", 2, 2)), scan("\"\""))
     }
 
+    /** Checks malformed input produces error tokens. */
     @Test
     fun malformed_input_produces_error_tokens() {
         for ((source, message) in listOf(
@@ -81,8 +93,10 @@ class LexerTokenTest {
         }
     }
 
+    /** Token data extracted from the compiled example for comparison. */
     private data class Token(val kind: Int, val text: String, val start: Int, val end: Int)
 
+    /** Collects tokens produced by the compiled lexer for the supplied input. */
     private fun scan(source: String): List<Token> {
         val result = mutableListOf<Token>()
         var cursor = 0

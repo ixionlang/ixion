@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints an unsuffixed decimal literal. */
 pub def main(){
     std::println(1.0)
 }

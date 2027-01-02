@@ -10,7 +10,9 @@ import com.kingmang.ixion.types.Type
 import com.kingmang.ixion.types.UnionType
 import com.kingmang.ixion.types.UnresolvedType
 
+/** Converts parsed type forms into resolved language types. */
 object TypeSyntax {
+    /** Resolves nested type syntax using the supplied named type lookup. */
     fun resolve(node: TypeStatement, lookup: (String, TypeStatement) -> Type, error: (String) -> Unit): Type {
         if (node is UnionTypeStatement) {
             return UnionType.of(node.types.map {
@@ -68,6 +70,7 @@ object TypeSyntax {
         return if (node.listType) ListType(type) else type
     }
 
+    /** Selects a fixed-arity function interface or the array-based interface for larger arities. */
     fun interfaceFor(arity: Int): Class<*> = when (arity) {
         0 -> IxFunction0::class.java
         1 -> IxFunction1::class.java

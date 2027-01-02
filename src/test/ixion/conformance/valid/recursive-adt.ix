@@ -1,10 +1,12 @@
 use <std>
 
+/** Recursive arithmetic expression with integer leaves. */
 type Expr = enum {
     Number(value: int),
     Add(left: Expr, right: Expr),
 }
 
+/** Evaluates a tree recursively by matching each arithmetic constructor. */
 def eval(value: Expr): int {
     return case value {
         Expr::Number(number) => number,
@@ -12,6 +14,7 @@ def eval(value: Expr): int {
     }
 }
 
+/** Evaluates a recursive arithmetic value. */
 def main() {
     std::println(eval(Expr::Add(Expr::Number(1), Expr::Number(2))))
 }

@@ -1,11 +1,13 @@
 use <std>
 
+/** Recursive arithmetic expression with integer leaves. */
 type Expr = enum {
     Number(value : int),
     Add(a : Expr, b : Expr),
     Mul(a : Expr, b : Expr)
 }
 
+/** Evaluates a tree recursively by matching each arithmetic constructor. */
 def eval(e : Expr): int {
     return case e {
         Expr::Number(value) => value,
@@ -14,6 +16,7 @@ def eval(e : Expr): int {
     }
 }
 
+/** Formats an expression tree recursively for display. */
 def render(e: Expr): string {
     return case e {
         Expr::Number(value) => "" + value,
@@ -22,6 +25,7 @@ def render(e: Expr): string {
     }
 }
 
+/** Evaluates and displays a sample expression tree. */
 def main() {
     let expression = Expr::Mul(
         Expr::Add(Expr::Number(2), Expr::Number(5)),

@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints intermediate values after compound assignments. */
 pub def main(){
     let mut x = 10
     x += 5

@@ -1,9 +1,11 @@
 use <std>
 
+/** Wraps a value whose type is supplied by the caller. */
 type generic = struct[T] {
     value : T
 }
 
+/** Demonstrates construction of a parameterized wrapper. */
 pub def main(){
     let mut a = generic("Hello")
     let mut b = generic(10)

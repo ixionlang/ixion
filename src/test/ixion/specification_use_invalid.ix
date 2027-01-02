@@ -1,5 +1,6 @@
 use prelude
 
+/** Provides an entry point after a deliberately malformed import. */
 pub def main() {
     println(1)
 }

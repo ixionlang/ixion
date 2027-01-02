@@ -1,3 +1,4 @@
+/** Returns true for a successful result. */
 pub def isOk[T, E](result: Result[T, E]): bool {
     return case result {
         Result::Ok(_) => true,
@@ -5,10 +6,12 @@ pub def isOk[T, E](result: Result[T, E]): bool {
     }
 }
 
+/** Returns true when the result carries an error. */
 pub def isErr[T, E](result: Result[T, E]): bool {
     return !isOk(result)
 }
 
+/** Returns the successful value or the supplied fallback on error. */
 pub def unwrapOr[T, E](result: Result[T, E], fallback: T): T {
     return case result {
         Result::Ok(value) => value,
@@ -16,6 +19,7 @@ pub def unwrapOr[T, E](result: Result[T, E], fallback: T): T {
     }
 }
 
+/** Transforms a successful value and propagates the original error unchanged. */
 pub def map[T, U, E](result: Result[T, E], f: (T) => U): Result[U, E] {
     return case result {
         Result::Ok(value) => Result::Ok(f(value)),
@@ -23,6 +27,7 @@ pub def map[T, U, E](result: Result[T, E], f: (T) => U): Result[U, E] {
     }
 }
 
+/** Chains a fallible operation on success and skips the callback on error. */
 pub def flatMap[T, U, E](result: Result[T, E], f: (T) => Result[U, E]): Result[U, E] {
     return case result {
         Result::Ok(value) => f(value),

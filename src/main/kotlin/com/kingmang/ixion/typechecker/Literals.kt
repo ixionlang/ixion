@@ -4,7 +4,9 @@ import com.kingmang.ixion.lexer.Token
 import com.kingmang.ixion.lexer.TokenType
 import com.kingmang.ixion.types.PrimitiveType
 
+/** Interprets literal token kinds and their values for type checking. */
 object Literals {
+    /** Maps a literal to its primitive type. */
     fun typeOf(tokenType: TokenType): PrimitiveType {
         return when (tokenType) {
             TokenType.TRUE, TokenType.FALSE -> PrimitiveType.BOOLEAN
@@ -17,6 +19,7 @@ object Literals {
         }
     }
 
+    /** Converts a literal's token text to its runtime value. */
     // The lexer has already decoded escapes and removed delimiters.
     fun decode(token: Token): Any = when (typeOf(token.type)) {
         PrimitiveType.CHAR -> token.source.single()

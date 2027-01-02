@@ -6,14 +6,17 @@ import com.kingmang.ixion.parser.Node
 import java.io.File
 import java.text.MessageFormat
 
+/** Formats a numbered compiler diagnostic with source context and an optional suggestion. */
 abstract class IxException protected constructor(
     val code: Int,
     private val templateString: String,
     private val suggestion: String?
 ) {
+    /** Reads a disk source and reports the diagnostic at [node]. */
     fun send(ixApi: IxApi, file: File, node: Node, vararg varargs: String?) =
         send(ixApi, SourceFile.disk(file), node, *varargs)
 
+    /** Formats the message and records its location in the compilation session. */
     fun send(ixApi: IxApi, file: SourceFile, node: Node, vararg varargs: String?) {
         val pos = node.position!!
         val start = (pos.line - 2).coerceAtLeast(0)
@@ -46,15 +49,23 @@ abstract class IxException protected constructor(
         ixApi.errorData!!.add(Data(code, buffer.toString(), pos.line, pos.col))
     }
 
+    /** Diagnostic code, rendered text and source coordinates for API callers. */
     @JvmRecord
     data class Data(val code: Int, val message: String?, val line: Int, val col: Int)
 
+    /** Compilation failure carrying the accumulated diagnostics. */
     class CompilerError(errorMessage: String?, val errorData: MutableList<Data?>?) : Exception(errorMessage)
     companion object {
+        /** ANSI prefix for highlighting an error. */
         private const val RED_START = "\u001B[31m"
+
+        /** ANSI prefix for source line numbers. */
         private const val BLUE_START = "\u001B[34m"
+
+        /** Restores terminal colors after highlighting. */
         private const val RESET = "\u001B[0m"
 
+        /** Throws [CompilerError] when the compilation session contains diagnostics. */
         @Throws(CompilerError::class)
         fun killIfErrors(ixApi: IxApi, message: String?) {
             val errors = ixApi.errorData

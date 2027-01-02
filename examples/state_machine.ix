@@ -1,8 +1,11 @@
 use <std>
 
+/** Playback state with the current track retained during a pause. */
 type Player = enum { Stopped, Playing(track: string), Paused(track: string), }
+/** A command that can change the playback state. */
 type Event = enum { Play(track: string), Pause, Resume, Stop, }
 
+/** Determines the next playback state for the supplied event. */
 def transition(state: Player, event: Event): Player {
     return case event {
         Event::Play(track) => Player::Playing(track),
@@ -18,6 +21,7 @@ def transition(state: Player, event: Event): Player {
     }
 }
 
+/** Formats the current playback state for display. */
 def describe(state: Player): string {
     return case state {
         Player::Stopped => "Stopped",
@@ -26,6 +30,7 @@ def describe(state: Player): string {
     }
 }
 
+/** Applies playback events and displays the resulting states. */
 def main() {
     let events = [Event::Play("Midnight Drive"), Event::Pause, Event::Resume, Event::Stop]
     let mut state: Player = Player::Stopped

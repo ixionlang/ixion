@@ -21,38 +21,63 @@ import java.util.*
 import kotlin.math.max
 import com.kingmang.ixion.types.Type as LanguageType
 
+/** Renders a checked module as Java source and collects separate source files for its structures. */
 class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) : Visitor<Optional<String>> {
+    /** Scope used to resolve names during rendering. */
     private var currentContext: Context?
+
+    /** Buffer for the Java source being assembled. */
     private val output = StringBuilder()
+
+    /** Current nesting depth for generated Java statements. */
     private var indentLevel = 0
+
+    /** Enclosing functions used to determine return conventions. */
     private val functionStack = Stack<DefType?>()
+
+    /** Generated Java sources keyed by structure name. */
     val structClasses: MutableMap<String?, String?> = HashMap<String?, String?>()
 
     init {
         this.currentContext = source.rootContext
     }
 
+    /** Writes indentation for the current nesting depth. */
     private fun indent() {
         output.append("    ".repeat(max(0, indentLevel)))
     }
 
+    /** Writes a line of generated Java. */
     private fun println(line: String?) {
         indent()
         output.append(line).append("\n")
     }
 
+    /** Appends Java text without a line break. */
     private fun print(text: String?) {
         output.append(text)
     }
 
+    /** Java source accumulated by this visitor. */
     val generatedCode: String
         get() = output.toString()
 
+    /** Counter for unique temporary names in data expressions. */
     private var dataCounter = 0
+
+    /** Maps a source identifier to its active Java name. */
     private fun sourceName(name: String): String = "ix$" + name
+
+    /** Number of nested case expressions being rendered. */
     private var caseDepth = 0
+
+    /** Tracks function bodies that require boxed results. */
     private val boxedFunctions = hashSetOf<DefType>()
+
+    /** Temporary name substitutions for shadowed bindings. */
     private val renamed = hashMapOf<String, String>()
+
+    /** Escapes text and surrounds it with Java string delimiters. */
     private fun quoted(value: String): String = buildString {
         append('"')
         for (character in value) {
@@ -73,6 +98,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         append('"')
     }
 
+    /** Checks whether generated control flow already ends with an explicit exit. */
     private fun syntacticExit(statement: Statement?): Boolean = when (statement) {
         is ReturnStatement -> true
         is BlockStatement -> statement.statements.any(::syntacticExit)
@@ -83,12 +109,14 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         else -> false
     }
 
+    /** Closes a nonreturning path for Java's definite return analysis. */
     private fun closeNeverPath(body: BlockStatement) {
         if (com.kingmang.ixion.typechecker.ControlFlow.exits(body) && !syntacticExit(body)) {
             println("throw new IllegalStateException(\"Unreachable checked control flow\");")
         }
     }
 
+    /** Selects the Java representation for a boxed value. */
     private fun boxed(type: LanguageType): String = when (type) {
         PrimitiveType.INT -> "Integer"
         PrimitiveType.FLOAT -> "Float"
@@ -100,6 +128,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         else -> getJavaTypeName(type) ?: "Object"
     }
 
+    /** Builds a cast from an erased Java object to its expected type. */
     private fun objectCast(type: LanguageType, value: String): String {
         val base = "((" + boxed(type) + ")(" + value + "))"
         return base + when (type) {
@@ -112,6 +141,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
+    /** Captures an expression as a Java source fragment. */
     private fun render(expression: Expression): String {
         val start = output.length
         expression.accept(this)
@@ -120,6 +150,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return value
     }
 
+    /** Renders a runtime type tag as Java code. */
     private fun tag(tag: TagExpression): String = when (tag) {
         is TagExpression.Text -> quoted(tag.value)
         is TagExpression.Parameter -> "__ixTypes[" + functionStack.peek()!!.generics.indexOf(tag.name)
@@ -139,11 +170,13 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
+    /** Renders the type tags passed to a generic function. */
     private fun tags(types: List<LanguageType>): String =
         types.joinToString(", ", "new String[]{", "}") {
             tag(TypeTags.expression(it))
         }
 
+    /** Renders construction of an algebraic data value and its payload. */
     private fun emitAdt(type: AdtType, variant: AdtVariant, arguments: List<Expression>) {
         print("new com.kingmang.ixion.runtime.AdtValue(" + tag(TypeTags.expression(type)) + ", " + quoted(variant.name) + ", new Object[]{")
         val fields = type.fields(variant)
@@ -156,6 +189,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         print("})")
     }
 
+    /** Renders an expression with the conversion required by its destination. */
     private fun emitExpected(expression: Expression, expected: LanguageType) {
         val actual = expression.realType
         if (actual === PrimitiveType.NEVER) {
@@ -182,11 +216,13 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
+    /** Loads the singleton unit value. */
     override fun visitUnit(expression: UnitExpression): Optional<String> {
         print("com.kingmang.ixion.runtime.UnitValue.INSTANCE")
         return Optional.empty()
     }
 
+    /** Constructs a tagged tuple from its ordered components. */
     override fun visitTuple(expression: TupleExpression): Optional<String> {
         print("new com.kingmang.ixion.runtime.TupleValue(" + tag(TypeTags.expression(expression.realType)) + ", new Object[]{")
         for ((index, value) in expression.elements.withIndex()) {
@@ -199,6 +235,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Constructs the specialized payload-free variant. */
     override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<String> {
         val type = expression.adtType
         emitAdt(
@@ -211,6 +248,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Constructs a new structure from retained and replaced fields. */
     override fun visitUpdate(expression: UpdateExpression): Optional<String> {
         val type = expression.structType
         val raw = if (type is AppliedStructType) type.base else type
@@ -256,6 +294,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Emits the block statements followed by their result. */
     override fun visitBlockExpression(expression: BlockExpression): Optional<String> {
         expression.block.accept(this)
         if (expression.realType !== PrimitiveType.NEVER) {
@@ -274,6 +313,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Evaluates the subject once and selects the first matching branch whose optional guard passes. */
     override fun visitCaseExpression(expression: CaseExpression): Optional<String> {
         val id = dataCounter++
         val previous = currentContext
@@ -344,10 +384,12 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Dispatches the statement to its backend callback. */
     override fun visit(statement: Statement): Optional<String> {
         return statement.accept(this)
     }
 
+    /** Stores the converted right operand in the target binding. */
     override fun visitAssignExpr(expression: AssignExpression): Optional<String> {
         if (expression.left is IdentifierExpression) {
             expression.left.accept(this)
@@ -361,6 +403,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Inserts a Java comment marking the malformed expression. */
     override fun visitBad(expression: BadExpression): Optional<String> {
         print("/* ERROR: Bad expression */")
         return Optional.empty()
@@ -403,6 +446,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Emits the selected invocation with arguments in source order. */
     override fun visitCall(expression: CallExpression): Optional<String> {
         val callee = expression.item.realType
         if (callee is ConstructorType) {
@@ -488,16 +532,19 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Produces no code for an omitted expression. */
     override fun visitEmpty(expression: EmptyExpression): Optional<String> {
         return Optional.empty()
     }
 
+    /** Creates an empty list with its runtime element tag. */
     override fun visitEmptyList(expression: EmptyListExpression): Optional<String> {
         val elementTag = tag(TypeTags.expression(expression.elementType))
         print("new com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper($elementTag)")
         return Optional.empty()
     }
 
+    /** Preserves the grouping of the enclosed expression. */
     override fun visitGroupingExpr(expression: GroupingExpression): Optional<String> {
         print("(")
         expression.expression.accept(this)
@@ -505,6 +552,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Emits a reference to the resolved binding. */
     override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<String> {
         val name = expression.identifier.source
         val declaration = currentContext!!.getVariable(name)
@@ -523,6 +571,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Emits indexed access using the checked receiver type. */
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<String> {
         val base = render(expression.left)
         val index = render(expression.right)
@@ -534,6 +583,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Emits the constant corresponding to the literal token. */
     override fun visitLiteralExpr(expression: LiteralExpression): Optional<String> {
         val token = expression.literal
         val text = when (token.type) {
@@ -547,6 +597,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Builds a tagged list from the evaluated elements. */
     override fun visitLiteralList(expression: LiteralListExpression): Optional<String> {
         val content = expression.elementType
         print("new com.kingmang.ixion.runtime.CollectionUtil.IxListWrapper(new java.util.ArrayList<>(java.util.Arrays.asList(")
@@ -560,6 +611,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Renders a qualified Java member reference. */
     override fun visitModuleAccess(expression: ModuleAccessExpression): Optional<String> {
         expression.foreign.accept(this)
         print(".")
@@ -567,18 +619,21 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Preserves the old value while updating the binding. */
     override fun visitPostfixExpr(expression: PostfixExpression): Optional<String> {
         expression.expression.accept(this)
         print(expression.operator.source)
         return Optional.empty()
     }
 
+    /** Applies the prefix operator to its operand. */
     override fun visitPrefix(expression: PrefixExpression): Optional<String> {
         print(expression.operator.source)
         expression.right.accept(this)
         return Optional.empty()
     }
 
+    /** Reads fields in order using the resolved receiver chain. */
     override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<String> {
         var value = render(expression.expression)
         for (index in expression.identifiers.indices) {
@@ -596,6 +651,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Builds a callable value with its captured bindings. */
     override fun visitLambda(expression: LambdaExpression): Optional<String> {
         val type = expression.lambdaType
         val previous = currentContext
@@ -677,6 +733,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Renders the enum owner and constant as a dotted Java reference. */
     override fun visitEnumAccess(expression: EnumAccessExpression): Optional<String> {
         val enumName = expression.enumName
         val enumValue = expression.enumValue.identifier.source
@@ -684,10 +741,12 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Omits compile-time aliases from executable output. */
     override fun visitTypeAlias(statement: TypeAliasStatement): Optional<String> {
         return Optional.empty()
     }
 
+    /** Emits statements in order within the block's scope. */
     override fun visitBlockStmt(statement: BlockStatement): Optional<String> {
         val previous = currentContext
         currentContext = statement.context
@@ -702,14 +761,17 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Leaves variant construction to expression sites. */
     override fun visitEnum(statement: EnumStatement): Optional<String> {
         return Optional.empty()
     }
 
+    /** Emits the enclosed public declaration. */
     override fun visitExport(statement: ExportStatement): Optional<String> {
         return statement.stmt.accept(this)
     }
 
+    /** Evaluates the expression for its effects. */
     override fun visitExpressionStmt(statement: ExpressionStatement): Optional<String> {
         indent()
         statement.expression.accept(this)
@@ -717,6 +779,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Iterates over the source and binds each element before executing the body. */
     override fun visitFor(statement: ForStatement): Optional<String> {
         val previous = currentContext
         val id = dataCounter++
@@ -755,6 +818,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Generates the method for the resolved function signature. */
     override fun visitFunctionStmt(statement: DefStatement): Optional<String> {
         val function = statement.functionType!!
         functionStack.push(function)
@@ -811,6 +875,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Returns the Java wrapper name for a primitive type. */
     private fun getWrapperTypeName(type: LanguageType): String? {
         return when (type) {
             is PrimitiveType -> {
@@ -835,6 +900,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
+    /** Branches on the condition and emits the selected paths. */
     override fun visitIf(statement: IfStatement): Optional<String> {
         indent()
         print("if (")
@@ -849,14 +915,17 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Emits no runtime operation for a resolved import. */
     override fun visitUse(statement: UseStatement): Optional<String> {
         return Optional.empty()
     }
 
+    /** Leaves parameter rendering to the surrounding signature. */
     override fun visitParameterStmt(statement: ParameterStatement): Optional<String> {
         return Optional.empty()
     }
 
+    /** Returns the converted result from the enclosing function. */
     override fun visitReturnStmt(statement: ReturnStatement): Optional<String> {
         val function = functionStack.peek()!!
         val value = statement.expression
@@ -900,6 +969,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Generates a class for the structure and its ordered fields. */
     override fun visitStruct(statement: StructStatement): Optional<String> {
         val structType = currentContext!!.getVariableTyped<StructType>(statement.name.source)
 
@@ -988,14 +1058,17 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Leaves type annotations to the surrounding Java declaration. */
     override fun visitTypeAlias(statement: TypeStatement): Optional<String> {
         return Optional.empty()
     }
 
+    /** Emits no separate runtime declaration for a union. */
     override fun visitUnionType(statement: UnionTypeStatement): Optional<String> {
         return Optional.empty()
     }
 
+    /** Initializes storage for the new binding. */
     override fun visitVariable(statement: VariableStatement): Optional<String> {
         val type = currentContext!!.getVariable(statement.identifier())!!
         val javaType = getJavaTypeName(type)
@@ -1014,6 +1087,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Rechecks the condition before each iteration. */
     override fun visitWhile(statement: WhileStatement): Optional<String> {
         indent()
         print("while (Boolean.TRUE.equals(")
@@ -1030,6 +1104,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         return Optional.empty()
     }
 
+    /** Maps a checked type to its Java source spelling. */
     private fun getJavaTypeName(type: LanguageType?): String? {
         return when (type) {
             null -> "Object"
@@ -1065,6 +1140,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
         }
     }
 
+    /** Returns a Java initializer for a value of the given type. */
     private fun getDefaultValue(type: LanguageType?): String {
         return when (type) {
             is PrimitiveType -> {
@@ -1087,6 +1163,7 @@ class JavaCodegenVisitor(private val ixApi: IxApi, private val source: IxFile) :
     }
 
     companion object {
+        /** Escapes a character for inclusion in a Java literal. */
         private fun getEscapedChar(expr: LiteralExpression): String {
             return when (val charValue: Char = expr.literal.source.first()) {
                 '\n' -> "\\n"

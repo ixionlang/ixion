@@ -5,7 +5,9 @@ import com.kingmang.ixion.runtime.TupleValue
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
+/** Checks JSON round trips, validation and object lookup. */
 class JsonModuleTest {
+    /** Round-trips Unicode and every JSON value kind without losing literal text. */
     @Test fun roundtrips_losslessly_with_unicode_and_all_value_kinds() {
         for (text in listOf("null", "true", "false", "-0", "-1.23e+456", "9".repeat(100),
             "\"Привет 🌍\\n\\t\\b\\f\\r\\\"\\\\\"", "[]", "{}", "[null,true,{\"a\":[1,2]}]")) {
@@ -16,6 +18,7 @@ class JsonModuleTest {
         assertEquals("\"\\u0000\"", roundtrip("\"\\u0000\""))
     }
 
+    /** Rejects malformed JSON and repeated object keys. */
     @Test fun rejects_invalid_json_and_duplicate_keys() {
         for (text in listOf("", " ", "+1", "01", "-01", ".1", "1.", "1e", "1e+", "NaN", "Infinity",
             "true false", "[1,]", "{\"a\":1,}", "{a:1}", "{\"a\" 1}", "{\"a\":1,\"\\u0061\":2}",
@@ -24,6 +27,7 @@ class JsonModuleTest {
         }
     }
 
+    /** Rejects invalid manually built values and documents exceeding the nesting limit. */
     @Test fun rejects_invalid_constructed_values_and_excessive_nesting() {
         val number = AdtValue("<json>::Value", "Number", arrayOf("NaN"))
         assertEquals("Err", JsonModule.stringify(number).variant)
@@ -40,6 +44,7 @@ class JsonModuleTest {
         assertEquals("Err", JsonModule.stringify(tree).variant)
     }
 
+    /** Distinguishes a JSON null member from missing keys and non-object inputs. */
     @Test fun object_lookup_distinguishes_null_from_missing_and_nonobjects() {
         val value = JsonModule.parse("{\"value\":null}").ixField(0) as AdtValue
         val found = JsonModule.get(value, "value")
@@ -49,6 +54,7 @@ class JsonModuleTest {
         assertEquals("None", JsonModule.get(JsonModule.parse("[]").ixField(0) as AdtValue, "value").variant)
     }
 
+    /** Parses and serializes a document and checks the resulting text. */
     private fun roundtrip(text: String): String {
         val parsed = JsonModule.parse(text)
         assertEquals("Ok", parsed.variant, parsed.toString())

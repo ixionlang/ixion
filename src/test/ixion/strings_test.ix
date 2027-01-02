@@ -1,6 +1,7 @@
 use <std>
 use <strings>
 
+/** Exercises case conversion and string equality. */
 pub def main() {
     std::println(strings::toUpperCase("hello world"))
     std::println(strings::toLowerCase("HELLO WORLD"))

@@ -24,6 +24,13 @@ import java.nio.file.Path
 import java.util.*
 import org.apache.commons.io.FilenameUtils
 
+/**
+ * Coordinates parsing, analysis and code generation for one compilation session.
+ *
+ * @property errorData Diagnostics collected across modules.
+ * @property compilationSet Parsed modules indexed by source key.
+ * @property developmentMode Includes compiler call sites in diagnostics.
+ */
 @JvmRecord
 data class IxApi(
     val errorData: MutableList<IxException.Data?>?,
@@ -31,7 +38,7 @@ data class IxApi(
     val developmentMode: Boolean
 ) {
     /**
-     * Default constructor for IxApi
+     * Creates an empty compilation session with development diagnostics enabled.
      */
     constructor() : this(ArrayList<IxException.Data?>(), HashMap(), true)
 
@@ -39,6 +46,7 @@ data class IxApi(
      * Compiles Ixion code to JVM bytecode
      * @param projectRoot The root directory of the project
      * @param filename The filename to compile
+     * @param optimize Enables constant folding and boolean simplification.
      * @return The full name of the generated class
      * @throws FileNotFoundException If the file is not found
      * @throws IxException.CompilerError If compilation errors occur
@@ -50,6 +58,7 @@ data class IxApi(
         return entry.fullRelativePath.replace('/', '.')
     }
 
+    /** Parses the entry module and its dependencies and runs the shared analysis pipeline. */
     private fun analyzeEntry(root: String, filename: String?, optimize: Boolean): IxFile {
         val path = FilenameUtils.separatorsToUnix(requireNotNull(filename))
         val entry = parse(root, FilenameUtils.getPath(path), FilenameUtils.getName(path))
@@ -89,6 +98,7 @@ data class IxApi(
         }
     }
 
+    /** Rejects project output in the reserved library package before writing files. */
     // Check the complete set before writing anything, including for direct output()/outputJava() callers.
     private fun validateOutputNames(sources: Collection<IxFile>) {
         for (source in sources) {
@@ -139,6 +149,7 @@ data class IxApi(
      * Compiles Ixion code to Java source code
      * @param projectRoot The root directory of the project
      * @param filename The filename to compile
+     * @param optimize Enables constant folding and boolean simplification.
      * @return The full name of the generated Java class
      * @throws FileNotFoundException If the file is not found
      * @throws IxException.CompilerError If compilation errors occur
@@ -205,9 +216,7 @@ data class IxApi(
     }
 
     /**
-     * Compiles Ixion code to Go source code.
-     * The backend intentionally supports a smaller, explicit subset of the language
-     * and fails fast on constructs that cannot be represented safely.
+     * Analyzes the entry module and returns its dotted name. This target does not emit Go source.
      */
     @Throws(FileNotFoundException::class, CompilerError::class)
     fun compileToGo(projectRoot: String, filename: String?, optimize: Boolean = false): String {
@@ -261,7 +270,7 @@ data class IxApi(
      * Universal compilation method with target selection
      * @param projectRoot The root directory of the project
      * @param filename The filename to compile
-     * @param target The compilation target (JVM bytecode or Java source)
+     * @param target The requested compilation target
      * @return The full name of the generated class
      * @throws FileNotFoundException If the file is not found
      * @throws IxException.CompilerError If compilation errors occur
@@ -301,6 +310,7 @@ data class IxApi(
         return source
     }
 
+    /** Resolves use declarations and links dependencies to the importing module. */
     private fun parseImports(root: Path, key: String, source: IxFile) {
         // Register before descending so a cycle cannot parse the same module twice.
         compilationSet!![key] = source
@@ -327,6 +337,7 @@ data class IxApi(
         }
     }
 
+    /** Locates a project source for [module], returning null if unavailable. */
     private fun projectModule(root: Path, source: IxFile, module: String): Path? {
         val rooted = root.resolve("$module.ix")
         if (rooted.toFile().isFile) return rooted
@@ -334,6 +345,7 @@ data class IxApi(
         return sibling.takeIf { it.toFile().isFile }
     }
 
+    /** Loads a bundled module and reuses its parsed representation across imports. */
     private fun libraryModule(root: Path, source: IxFile, id: String, module: String): IxFile? {
         if (module == "prelude") return null // Only PreludeLoader can introduce these declarations.
         val resource = SourceFile.library(module) ?: return null
@@ -345,6 +357,7 @@ data class IxApi(
     }
 
     companion object {
+        /** Generated package reserved for bundled library sources. */
         private const val LIBRARY_PACKAGE = "\$stdlib"
 
         /**
@@ -367,7 +380,7 @@ data class IxApi(
         }
 
         /**
-         * Exits the application with an error message and code
+         * Signals an exit to the caller by throwing [IxionExitException].
          * @param message The error message to display
          * @param code The exit code
          */
@@ -377,7 +390,7 @@ data class IxApi(
         }
 
         /**
-         * Exits the application with a throwable cause and code
+         * Signals an exit through [IxionExitException] and preserves the cause.
          * @param cause The cause
          * @param code The exit code
          */

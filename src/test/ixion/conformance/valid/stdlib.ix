@@ -2,6 +2,7 @@ use <std>
 use <option>
 use <result>
 
+/** Combines safe list indexing with standard library option operations. */
 def main() {
     let numbers = [10, 20]
     let doubled = option::map(numbers[1], lambda (n) { return n * 2 })

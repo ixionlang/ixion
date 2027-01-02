@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints escaped quotes to check that decoding occurs exactly once. */
 pub def main() {
     std::println("\u0022a\u0022")
     std::println("\u0022")

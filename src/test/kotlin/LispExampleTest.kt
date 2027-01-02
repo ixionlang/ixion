@@ -9,7 +9,9 @@ import java.nio.file.Files
 import java.nio.file.Path
 import javax.tools.ToolProvider
 
+/** Holds the disabled integration cases for the Lisp example. */
 class LispExampleTest {
+    /** Isolated directory for test sources and generated files. */
     @TempDir lateinit var temporary: Path
 
     /*

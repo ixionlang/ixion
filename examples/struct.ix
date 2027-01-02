@@ -1,26 +1,32 @@
 use <std>
 
+/** Text stored on the left side of the nested structure. */
 type left_value = struct {
     arg : string
 }
 
+/** Text stored on the right side of the nested structure. */
 type right_value = struct {
     arg : string
 }
 
+/** Pairs two distinct structures containing text. */
 type value = struct {
     left : left_value
     right : right_value
 }
 
+/** Wraps each string in its corresponding field type and combines the results. */
 def new_value(l_arg : string, r_arg : string) : value {
     return value(left_value(l_arg), right_value(r_arg))
 }
 
+/** Prints the text reached through both nested field paths. */
 def print_value(v : value) {
     std::println("value{left{" + v.left.arg + "}, " + "right{" + v.right.arg + "}}")
 }
 
+/** Constructs a nested value and prints its contents. */
 pub def main(){
     let v = new_value("first", "second")
     print_value(v)

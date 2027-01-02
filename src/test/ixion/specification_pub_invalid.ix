@@ -1,3 +1,4 @@
+/** Deliberately applies public visibility to a case expression to test parser rejection. */
 pub case value {
     int x => x
 }

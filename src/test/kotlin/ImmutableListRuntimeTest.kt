@@ -10,7 +10,9 @@ import java.lang.reflect.Modifier
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 
+/** Verifies snapshot semantics and type tags at the native list boundary. */
 class ImmutableListRuntimeTest {
+    /** Verifies that construction snapshots input and that iterator removal is unavailable. */
     @Test fun construction_copies_input_and_iterator_cannot_remove() {
         val input = arrayListOf<Any?>(1, 2)
         val values = IxListWrapper(input, "int")
@@ -30,6 +32,7 @@ class ImmutableListRuntimeTest {
         }, "No mutable storage getter, component or copy API")
     }
 
+    /** Checks all list results and pattern tails preserve old values and tags. */
     @Test fun all_list_results_and_pattern_tails_preserve_old_values_and_tags() {
         val original = IxListWrapper(arrayListOf(1, 2), "int")
         val appended = Prelude.append(original, 3)
@@ -58,6 +61,7 @@ class ImmutableListRuntimeTest {
         assertEquals("None", Prelude.updated(empty, 0, 1).variant)
     }
 
+    /** Checks callback failure stops iteration and never changes the source. */
     @Test fun callback_failure_stops_iteration_and_never_changes_the_source() {
         val values = IxListWrapper(arrayListOf(1, 2, 3), "int")
         for (operation in listOf("map", "filter", "fold")) {
@@ -80,6 +84,7 @@ class ImmutableListRuntimeTest {
         }
     }
 
+    /** Checks language lists are not compatible with mutable native lists. */
     @Test fun language_lists_are_not_compatible_with_mutable_native_lists() {
         val languageList = ListType(PrimitiveType.INT)
         assertFalse(com.kingmang.ixion.typechecker.TypeResolver.typesMatch(

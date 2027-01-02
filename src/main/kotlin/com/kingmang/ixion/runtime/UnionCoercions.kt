@@ -2,6 +2,7 @@ package com.kingmang.ixion.runtime
 
 /** Remap only widening numeric alternatives; unchanged alternatives retain their identity. */
 object UnionCoercions {
+    /** Applies the numeric conversion selected by the source descriptor in the union mapping. */
     @JvmStatic
     fun convert(value: Any, mapping: String): Any {
         val source: String

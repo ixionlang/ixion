@@ -25,8 +25,10 @@ class SemanticVisitor(
     private val rootContext: Context,
     private val source: IxFile
 ) : Visitor<Optional<Type>> {
+    /** Scope in which the current node's names are resolved. */
     private var currentContext = rootContext
 
+    /** Runs a traversal in a nested lexical context and restores the enclosing scope. */
     private inline fun inScope(context: Context, visit: () -> Unit) {
         val parent = currentContext
         if (context !== parent) context.parent = parent
@@ -38,11 +40,13 @@ class SemanticVisitor(
         }
     }
 
+    /** Assigns the unit type directly. */
     override fun visitUnit(expression: UnitExpression): Optional<Type> {
         expression.realType = PrimitiveType.UNIT
         return Optional.of(PrimitiveType.UNIT)
     }
 
+    /** Visits components in source order. */
     override fun visitTuple(expression: TupleExpression): Optional<Type> {
         expression.elements.forEach {
             it.accept(this)
@@ -50,7 +54,10 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Leaves explicit arguments for type checking. */
     override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<Type> = Optional.empty()
+
+    /** Visits the base and each replacement expression. */
     override fun visitUpdate(expression: UpdateExpression): Optional<Type> {
         expression.base.accept(this)
         expression.fields.forEach {
@@ -59,6 +66,7 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Visits statements and the result in their shared scope. */
     override fun visitBlockExpression(expression: BlockExpression): Optional<Type> {
         inScope(expression.block.context) {
             expression.block.accept(this)
@@ -67,6 +75,7 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Introduces each pattern's bindings before visiting its guard and body. */
     override fun visitCaseExpression(expression: CaseExpression): Optional<Type> {
         expression.subject.accept(this)
         for (branch in expression.branches) {
@@ -82,10 +91,12 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Dispatches the statement to its semantic callback. */
     override fun visit(statement: Statement): Optional<Type> {
         return statement.accept(this)
     }
 
+    /** Registers local aliases in the active type namespace. */
     override fun visitTypeAlias(statement: TypeAliasStatement): Optional<Type> {
         if (currentContext !== rootContext) {
             val type = statement.typeStmt.accept(this).orElseThrow()
@@ -94,6 +105,7 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Checks the target binding and its mutability. */
     override fun visitAssignExpr(expression: AssignExpression): Optional<Type> {
         expression.left.accept(this)
         expression.right.accept(this)
@@ -106,16 +118,19 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Skips malformed input during name analysis. */
     override fun visitBad(expression: BadExpression): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Visits both operands in evaluation order. */
     override fun visitBinaryExpr(expression: BinaryExpression): Optional<Type> {
         expression.left.accept(this)
         expression.right.accept(this)
         return Optional.empty()
     }
 
+    /** Visits statements within the block's own scope. */
     override fun visitBlockStmt(statement: BlockStatement): Optional<Type> {
         inScope(statement.context) {
             var returned = false
@@ -128,16 +143,19 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Visits the callable and its arguments in the calling scope. */
     override fun visitCall(expression: CallExpression): Optional<Type> {
         expression.item.accept(this)
         expression.arguments.forEach { it.accept(this) }
         return Optional.empty()
     }
 
+    /** Introduces no bindings for an omitted expression. */
     override fun visitEmpty(expression: EmptyExpression): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Resolves the element name and records the list type. */
     override fun visitEmptyList(expression: EmptyListExpression): Optional<Type> {
         val bt = BuiltinNames.lookup(expression.tokenType.source)
         val lt = ListType(bt!!)
@@ -145,25 +163,30 @@ class SemanticVisitor(
         return Optional.of(lt)
     }
 
+    /** Uses the enum registered during declaration collection. */
     override fun visitEnum(statement: EnumStatement): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Visits the declaration inside the export wrapper. */
     override fun visitExport(statement: ExportStatement): Optional<Type> {
         statement.stmt.accept(this)
         return Optional.empty()
     }
 
+    /** Visits the expression in the current scope. */
     override fun visitExpressionStmt(statement: ExpressionStatement): Optional<Type> {
         return statement.expression.accept(this)
     }
 
+    /** Introduces the loop binding in the body scope. */
     override fun visitFor(statement: ForStatement): Optional<Type> {
         statement.expression.accept(this)
         statement.block.context.addVariable(statement.name.source, UnresolvedType())
         return statement.block.accept(this)
     }
 
+    /** Binds parameters from the collected signature before visiting the body. */
     override fun visitFunctionStmt(statement: DefStatement): Optional<Type> {
         if (currentContext !== rootContext) {
             ImplementationException().send(ixApi, source.sourceFile, statement, "Nested function declarations are not supported.")
@@ -183,15 +206,18 @@ class SemanticVisitor(
         return Optional.of(function)
     }
 
+    /** Visits the enclosed expression in the same scope. */
     override fun visitGroupingExpr(expression: GroupingExpression): Optional<Type> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
+    /** Looks up the visible value binding. */
     override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<Type> {
         return Optional.ofNullable(currentContext.getVariable(expression.identifier.source))
     }
 
+    /** Visits the condition and branch scopes. */
     override fun visitIf(statement: IfStatement): Optional<Type> {
         statement.condition.accept(this)
         statement.trueBlock.accept(this)
@@ -199,23 +225,27 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Relies on imports registered during declaration collection. */
     override fun visitUse(statement: UseStatement): Optional<Type> {
         // Built-in imports and module signatures are registered by DeclarationCollector.
         return Optional.empty()
     }
 
+    /** Visits the receiver and index in the current scope. */
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<Type> {
         expression.left.accept(this)
         expression.right.accept(this)
         return Optional.empty()
     }
 
+    /** Determines the primitive type of the literal token. */
     override fun visitLiteralExpr(expression: LiteralExpression): Optional<Type> {
         val t = typeOf(expression.literal.type)
         expression.realType = t
         return Optional.ofNullable(t)
     }
 
+    /** Visits each list element in source order. */
     override fun visitLiteralList(expression: LiteralListExpression): Optional<Type> {
         for (entry in expression.entries) {
             entry.accept(this)
@@ -223,30 +253,36 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Visits the qualifying expression. */
     override fun visitModuleAccess(expression: ModuleAccessExpression): Optional<Type> {
         expression.foreign.accept(this)
         return Optional.empty()
     }
 
+    /** Leaves parameter binding to the enclosing function. */
     override fun visitParameterStmt(statement: ParameterStatement): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Visits the operand in its binding scope. */
     override fun visitPostfixExpr(expression: PostfixExpression): Optional<Type> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
+    /** Visits the operand in the current scope. */
     override fun visitPrefix(expression: PrefixExpression): Optional<Type> {
         expression.right.accept(this)
         return Optional.empty()
     }
 
+    /** Visits the receiver before field resolution. */
     override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<Type> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
+    /** Introduces lambda parameters in the body scope. */
     override fun visitLambda(expression: LambdaExpression): Optional<Type> {
         val parameters = expression.parameters.map { parameter ->
             val type = parameter.type?.accept(this)?.orElse(null) ?: UnresolvedType()
@@ -260,19 +296,23 @@ class SemanticVisitor(
         return Optional.of(lambda)
     }
 
+    /** Leaves the variant reference unchanged. */
     override fun visitEnumAccess(expression: EnumAccessExpression): Optional<Type> {
         return Optional.empty()
     }
 
+    /** Visits the returned expression in the function scope. */
     override fun visitReturnStmt(statement: ReturnStatement): Optional<Type> {
         statement.expression!!.accept(this)
         return Optional.empty()
     }
 
+    /** Looks up the registered structure in the type namespace. */
     override fun visitStruct(statement: StructStatement): Optional<Type> {
         return Optional.ofNullable(currentContext.getType(statement.name.source))
     }
 
+    /** Resolves type syntax using names from the current context. */
     override fun visitTypeAlias(statement: TypeStatement): Optional<Type> {
         return Optional.of(
             TypeSyntax.resolve(
@@ -283,10 +323,12 @@ class SemanticVisitor(
         )
     }
 
+    /** Combines resolved alternatives into a normalized type. */
     override fun visitUnionType(statement: UnionTypeStatement): Optional<Type> {
         return Optional.of(UnionType.of(statement.types.map { it.accept(this).orElseThrow() }))
     }
 
+    /** Registers the binding and records its mutability. */
     override fun visitVariable(statement: VariableStatement): Optional<Type> {
         if (currentContext === rootContext && statement.mutable) {
             FeatureException().send(ixApi, source.sourceFile, statement, "mutation.module_var: use let without mut at module scope")
@@ -300,6 +342,7 @@ class SemanticVisitor(
         return Optional.empty()
     }
 
+    /** Visits the condition and loop body. */
     override fun visitWhile(statement: WhileStatement): Optional<Type> {
         statement.condition.accept(this)
         return statement.block.accept(this)

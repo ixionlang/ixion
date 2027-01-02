@@ -1,5 +1,6 @@
 use <std>
 
+/** Exercises iteration over floating-point literals. */
 pub def main(){
     let mut list = [1.0, 2.0, 3.0]
     for item : list {

@@ -5,7 +5,9 @@ import com.kingmang.ixion.types.ExternalType
 import com.kingmang.ixion.types.Type
 import com.kingmang.ixion.types.TypeRelations
 
+/** Checks argument compatibility for language and native calls. */
 object TypeResolver {
+    /** Tests whether [arg] can be passed to [par], consulting JVM rules for external types. */
     @JvmStatic
     fun typesMatch(par: Type, arg: Type): Boolean {
         if (par is ExternalType) {

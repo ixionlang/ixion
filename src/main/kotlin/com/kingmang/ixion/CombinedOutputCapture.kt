@@ -16,10 +16,19 @@ import java.lang.AutoCloseable
  * Static convenience methods are also provided.
  */
 class CombinedOutputCapture : AutoCloseable {
+    /** Standard output to restore when capture ends. */
     private val originalOut: PrintStream?
+
+    /** Standard error to restore when capture ends. */
     private val originalErr: PrintStream?
+
+    /** Bytes written by both redirected streams. */
     private val buffer: ByteArrayOutputStream
+
+    /** Shared destination that preserves the order of writes. */
     private val combinedStream: PrintStream
+
+    /** Prevents a second close from restoring stale streams. */
     private var closed = false
 
     /**
@@ -35,6 +44,7 @@ class CombinedOutputCapture : AutoCloseable {
         System.setErr(combinedStream)
     }
 
+    /** Captured text from both streams. */
     val output: String?
         /**
          * Returns all captured output (both stdout and stderr) as a string.

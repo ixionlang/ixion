@@ -1,6 +1,7 @@
 use <std>
 
 // A step budget bounds the computation even for an unexpected input.
+/** Returns a bounded Collatz sequence or an error for invalid input, overflow risk or exhausted steps. */
 def collatz(start: int, budget: int): Result[int[], string] {
     if start <= 0 {
         return Result::Err("Start must be positive")
@@ -27,6 +28,7 @@ def collatz(start: int, budget: int): Result[int[], string] {
     return Result::Ok(path)
 }
 
+/** Prints the computed sequence or the diagnostic from the failed computation. */
 def show(result: Result[int[], string]) {
     case result {
         Result::Ok(path) => { std::println(path) },
@@ -34,6 +36,7 @@ def show(result: Result[int[], string]) {
     }
 }
 
+/** Demonstrates successful iteration and each guarded failure path. */
 def main() {
     show(collatz(6, 20))
     show(collatz(6, 2))

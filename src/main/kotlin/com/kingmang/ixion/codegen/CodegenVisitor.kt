@@ -32,21 +32,35 @@ import org.objectweb.asm.commons.GeneratorAdapter
 import org.objectweb.asm.commons.Method
 import com.kingmang.ixion.types.Type as LanguageType
 
+/** Translates checked syntax into JVM instructions using ASM. Nested functions have separate method contexts. */
 class CodegenVisitor(
     private val api: IxApi,
     rootContext: Context?,
     private val source: IxFile,
     private val cw: ClassWriter
 ) : Visitor<Optional<ClassWriter>> {
+    /** Module whose declarations supply JVM owners and names. */
     private val file = source.sourceFile
+
+    /** Additional class writers for generated structures. */
     private val structWriters = mutableMapOf<StructType, ClassWriter>()
+
+    /** Active method contexts, with the innermost function on top. */
     private val functionStack = Stack<MethodContext>()
+
+    /** Instruction generator for the current method. */
     private val generator: GeneratorAdapter get() = functionStack.peek().ga
+
+    /** Lexical scope used to resolve names at the emission site. */
     private var currentContext = rootContext
+
+    /** Allocates distinct names for generated lambda bodies. */
     private var lambdaCounter = 0
 
+    /** Returns the structure writers for output alongside the module class. */
     fun getStructWriters(): Map<StructType, ClassWriter> = structWriters
 
+    /** Pushes the runtime encoding of a type onto the operand stack. */
     private fun emitTag(tag: TagExpression) {
         val ga = generator
         when (tag) {
@@ -94,6 +108,7 @@ class CodegenVisitor(
         }
     }
 
+    /** Builds the runtime tag array for a generic invocation. */
     private fun emitTags(types: List<LanguageType>) {
         val ga = generator
         ga.push(types.size)
@@ -106,11 +121,13 @@ class CodegenVisitor(
         }
     }
 
+    /** Wraps a primitive stack value for use as an object. */
     private fun box(type: LanguageType) {
         val ga = generator
         if (type is PrimitiveType) JvmPrimitives.box(ga, type)
     }
 
+    /** Converts an erased stack value to the representation required by its checked type. */
     private fun fromObject(type: LanguageType) {
         val ga = generator
         when (type) {
@@ -120,6 +137,7 @@ class CodegenVisitor(
         }
     }
 
+    /** Builds the JVM signature including any hidden type arguments. */
     private fun functionDescriptor(type: DefType): String {
         type.native?.let { return it.descriptor }
         val descriptor = JvmTypeLayout.methodDescriptor(
@@ -129,6 +147,7 @@ class CodegenVisitor(
         return if (!type.takesTypeTags) descriptor else descriptor.replace(")", "[Ljava/lang/String;)")
     }
 
+    /** Constructs a tagged variant with its payload in declaration order. */
     private fun emitAdt(type: AdtType, variant: AdtVariant, args: List<Expression>) {
         val ga = generator
         val runtime = Type.getType(AdtValue::class.java)
@@ -182,6 +201,7 @@ class CodegenVisitor(
         }
     }
 
+    /** Loads the singleton unit value. */
     override fun visitUnit(expression: UnitExpression): Optional<ClassWriter> {
         generator.getStatic(
             Type.getType(UnitValue::class.java),
@@ -191,6 +211,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Constructs a tagged tuple from its ordered components. */
     override fun visitTuple(expression: TupleExpression): Optional<ClassWriter> {
         val ga = generator
         val type = expression.tupleType
@@ -211,6 +232,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Constructs the specialized payload-free variant. */
     override fun visitTypeApplication(expression: TypeApplicationExpression): Optional<ClassWriter> {
         val type = expression.adtType
         emitAdt(
@@ -223,6 +245,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Constructs a new structure from retained and replaced fields. */
     override fun visitUpdate(expression: UpdateExpression): Optional<ClassWriter> {
         val ga = generator
         val type = expression.structType
@@ -278,6 +301,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits the block statements followed by their result. */
     override fun visitBlockExpression(expression: BlockExpression): Optional<ClassWriter> {
         val previous = currentContext
         currentContext = expression.block.context
@@ -295,6 +319,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Evaluates the subject once and selects the first matching branch whose optional guard passes. */
     override fun visitCaseExpression(expression: CaseExpression): Optional<ClassWriter> {
         val function = functionStack.peek()
         val ga = function.ga
@@ -374,6 +399,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Finds integer keys for switch dispatch when the case branches permit it. */
     private fun caseKeys(expression: CaseExpression): List<Int>? {
         val branches = expression.branches
         if (expression.subject.realType !== PrimitiveType.INT || branches.size < 2 ||
@@ -389,14 +415,17 @@ class CodegenVisitor(
         return keys.takeIf { it.toSet().size == it.size }
     }
 
+    /** Dispatches the statement to its backend callback. */
     override fun visit(statement: Statement): Optional<ClassWriter> {
         return statement.accept(this)
     }
 
+    /** Omits compile-time aliases from executable output. */
     override fun visitTypeAlias(statement: TypeAliasStatement): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Stores the converted right operand in the target binding. */
     override fun visitAssignExpr(expression: AssignExpression): Optional<ClassWriter> {
         // The checker only allows writes to mutable local names.
         val target = expression.left as IdentifierExpression
@@ -406,10 +435,12 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Skips the malformed expression without emitting instructions. */
     override fun visitBad(expression: BadExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Emits the selected binary operation with the required operand conversions. */
     override fun visitBinaryExpr(expression: BinaryExpression): Optional<ClassWriter> {
         val ga = generator
         val op = expression.operator.type
@@ -429,6 +460,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits string concatenation for the two operands. */
     private fun emitConcatenation(ga: GeneratorAdapter, expression: BinaryExpression) {
         val builder = Type.getType(StringBuilder::class.java)
         ga.newInstance(builder)
@@ -442,6 +474,7 @@ class CodegenVisitor(
         ga.invokeVirtual(builder, Method("toString", "()Ljava/lang/String;"))
     }
 
+    /** Emits the arithmetic or logical instruction for a checked binary operator. */
     private fun emitBinaryOperation(ga: GeneratorAdapter, expression: BinaryExpression) {
         val op = expression.operator.type
         val left = expression.left.resolvedType<PrimitiveType>()
@@ -473,6 +506,7 @@ class CodegenVisitor(
         if (expression.realType == PrimitiveType.CHAR) ga.visitInsn(Opcodes.I2C)
     }
 
+    /** Produces a boolean result from the comparison of two stack values. */
     private fun emitComparison(ga: GeneratorAdapter, op: TokenType, type: Type) {
         val condition = when (op) {
             TokenType.EQUAL -> GeneratorAdapter.EQ
@@ -493,6 +527,7 @@ class CodegenVisitor(
         ga.mark(done)
     }
 
+    /** Emits statements in order within the block's scope. */
     override fun visitBlockStmt(statement: BlockStatement): Optional<ClassWriter> {
         val previous = currentContext
         currentContext = statement.context
@@ -504,6 +539,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits the selected invocation with arguments in source order. */
     override fun visitCall(expression: CallExpression): Optional<ClassWriter> {
         val ga = generator
         val callee = expression.item.realType
@@ -602,10 +638,12 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Produces no code for an omitted expression. */
     override fun visitEmpty(expression: EmptyExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Creates an empty list with its runtime element tag. */
     override fun visitEmptyList(expression: EmptyListExpression): Optional<ClassWriter> {
         val ga = generator
         ga.newInstance(ListWrapperType)
@@ -615,12 +653,15 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Leaves variant construction to expression sites. */
     override fun visitEnum(statement: EnumStatement): Optional<ClassWriter> = Optional.empty()
 
+    /** Emits the enclosed public declaration. */
     override fun visitExport(statement: ExportStatement): Optional<ClassWriter> {
         return statement.stmt.accept(this)
     }
 
+    /** Evaluates the expression for its effects. */
     override fun visitExpressionStmt(statement: ExpressionStatement): Optional<ClassWriter> {
         statement.expression.accept(this)
         val type = statement.expression.realType
@@ -635,6 +676,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Iterates over the source and binds each element before executing the body. */
     override fun visitFor(statement: ForStatement): Optional<ClassWriter> {
         val method = functionStack.peek()
         val ga = method.ga
@@ -679,6 +721,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Generates the method for the resolved function signature. */
     override fun visitFunctionStmt(statement: DefStatement): Optional<ClassWriter> {
         val function = requireNotNull(statement.functionType)
         val method = if (function.name == "main") {
@@ -692,6 +735,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits the body in its current method context. */
     private fun emitBody(method: MethodContext, body: BlockStatement, prepare: () -> Unit = {}) {
         functionStack.push(method)
         try {
@@ -703,11 +747,13 @@ class CodegenVisitor(
         }
     }
 
+    /** Preserves the grouping of the enclosed expression. */
     override fun visitGroupingExpr(expression: GroupingExpression): Optional<ClassWriter> {
         expression.expression.accept(this)
         return Optional.empty()
     }
 
+    /** Emits a reference to the resolved binding. */
     override fun visitIdentifierExpr(expression: IdentifierExpression): Optional<ClassWriter> {
         val function = functionStack.peek()
         val name = expression.identifier.source
@@ -720,6 +766,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Branches on the condition and emits the selected paths. */
     override fun visitIf(statement: IfStatement): Optional<ClassWriter> {
         val ga = generator
         val end = Label()
@@ -736,10 +783,12 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits no runtime operation for a resolved import. */
     override fun visitUse(statement: UseStatement): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Emits indexed access using the checked receiver type. */
     override fun visitIndexAccess(expression: IndexAccessExpression): Optional<ClassWriter> {
         val ga = generator
         expression.left.accept(this)
@@ -759,6 +808,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits the constant corresponding to the literal token. */
     override fun visitLiteralExpr(expression: LiteralExpression): Optional<ClassWriter> {
         val ga = generator
         when (val value = Literals.decode(expression.literal)) {
@@ -773,6 +823,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Builds a tagged list from the evaluated elements. */
     override fun visitLiteralList(expression: LiteralListExpression): Optional<ClassWriter> {
         val ga = generator
         ga.newInstance(ListWrapperType)
@@ -794,21 +845,17 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
-    /**
-     * Генерирует байт-код для оператора match, преобразуя его в последовательность проверок instanceof и условных переходов.
-     * Поддерживает сопоставление с типами ListType, PrimitiveType и StructType.
-     * @param statement Оператор match
-     * @return Пустой Optional
-     */
-
+    /** Emits no separate instructions for the module qualifier. */
     override fun visitModuleAccess(expression: ModuleAccessExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Rejects standalone parameter emission outside a method signature. */
     override fun visitParameterStmt(statement: ParameterStatement): Optional<ClassWriter> {
         throw NotImplementedException("method not implemented")
     }
 
+    /** Preserves the old value while updating the binding. */
     override fun visitPostfixExpr(expression: PostfixExpression): Optional<ClassWriter> {
         val ga = generator
         expression.expression.accept(this)
@@ -824,6 +871,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Applies the prefix operator to its operand. */
     override fun visitPrefix(expression: PrefixExpression): Optional<ClassWriter> {
         val ga = generator
 
@@ -841,6 +889,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Reads fields in order using the resolved receiver chain. */
     override fun visitPropertyAccess(expression: PropertyAccessExpression): Optional<ClassWriter> {
         val ga = generator
         expression.expression.accept(this)
@@ -860,6 +909,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Builds a callable value with its captured bindings. */
     override fun visitLambda(expression: LambdaExpression): Optional<ClassWriter> {
         val lambdaType = expression.lambdaType
         val outer = functionStack.peek()
@@ -936,10 +986,12 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Emits no standalone instructions for this variant access node. */
     override fun visitEnumAccess(expression: EnumAccessExpression): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Returns the converted result from the enclosing function. */
     override fun visitReturnStmt(statement: ReturnStatement): Optional<ClassWriter> {
         val function = functionStack.peek()
         val ga = function.ga
@@ -959,6 +1011,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Generates a class for the structure and its ordered fields. */
     override fun visitStruct(statement: StructStatement): Optional<ClassWriter> {
         val innerCw = ClassWriter(FLAGS)
         val structType = currentContext!!.getVariableTyped<StructType>(statement.name.source)
@@ -1058,14 +1111,17 @@ class CodegenVisitor(
         return Optional.of(innerCw)
     }
 
+    /** Rejects standalone emission of a type annotation. */
     override fun visitTypeAlias(statement: TypeStatement): Optional<ClassWriter> {
         throw NotImplementedException("method not implemented")
     }
 
+    /** Emits no separate runtime declaration for a union. */
     override fun visitUnionType(statement: UnionTypeStatement): Optional<ClassWriter> {
         return Optional.empty()
     }
 
+    /** Initializes storage for the new binding. */
     override fun visitVariable(statement: VariableStatement): Optional<ClassWriter> {
         val name = statement.identifier()
         val type = requireNotNull(currentContext?.getVariable(name))
@@ -1080,6 +1136,7 @@ class CodegenVisitor(
         return Optional.empty()
     }
 
+    /** Rechecks the condition before each iteration. */
     override fun visitWhile(statement: WhileStatement): Optional<ClassWriter> {
         val ga = generator
         val test = ga.mark()
@@ -1093,11 +1150,15 @@ class CodegenVisitor(
     }
 
     companion object {
+        /** ASM flags used when building class files. */
         @JvmStatic
         val FLAGS: Int = ClassWriter.COMPUTE_FRAMES + ClassWriter.COMPUTE_MAXS
+
+        /** Class file version targeted by the bytecode backend. */
         @JvmStatic
         val CLASS_VERSION: Int = 61
 
+        /** Builds the descriptor used to instantiate a lambda at its call site. */
         private fun lambdaInstantiationDescriptor(lambdaType: LambdaType): String {
             val params = lambdaType.parameters.joinToString("") {
                 boxedDescriptor(it.second)
@@ -1107,6 +1168,7 @@ class CodegenVisitor(
             return "($params)$returnDescriptor"
         }
 
+        /** Returns the object descriptor used at a boxed function boundary. */
         private fun boxedDescriptor(type: LanguageType): String {
             return when (type) {
                 PrimitiveType.INT -> "Ljava/lang/Integer;"

@@ -3,12 +3,17 @@ package com.kingmang.ixion.runtime
 import com.kingmang.ixion.matching.*
 import java.util.concurrent.ConcurrentHashMap
 
+/** Evaluates compiled patterns and extracts branch bindings from runtime data. */
 object MatchRuntime {
+    /** Decoded decision trees cached by their serialized form. */
     private val plans = ConcurrentHashMap<String, PatternTest>()
+
+    /** Tests a subject against a cached plan using the caller's runtime type tags. */
     @JvmStatic
     fun matches(value: Any?, encoded: String, tags: Array<String>): Boolean =
         test(value, plans.computeIfAbsent(encoded, PatternCodec::decode), tags)
 
+    /** Evaluates one decision node and recursively tests any nested fields. */
     private fun test(value: Any?, plan: PatternTest, tags: Array<String>): Boolean = when (plan) {
         PatternTest.AnyValue -> true
         is PatternTest.TypeTag -> tags[plan.index] == "any" || typeTag(value) == tags[plan.index]
@@ -41,6 +46,7 @@ object MatchRuntime {
         }
     }
 
+    /** Follows a compiled binding path from the subject to a matched value. */
     @JvmStatic
     fun extract(value: Any?, path: String): Any? {
         var result = value
@@ -59,11 +65,13 @@ object MatchRuntime {
         return result
     }
 
+    /** Extracts the suffix bound by a rest pattern. */
     private fun tail(value: Any?, index: Int): Any = when (value) {
         is CollectionUtil.IxListWrapper -> value.tail(index)
         else -> error("Not a list")
     }
 
+    /** Determines the runtime tag used for type-pattern comparisons. */
     @JvmStatic
     fun typeTag(value: Any?): String = when (value) {
         is IxDataValue -> value.ixType()

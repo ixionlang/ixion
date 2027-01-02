@@ -12,9 +12,12 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
+/** Checks JVM compatibility and reserved output names for the bundled prelude. */
 class PreludeCompatibilityTest {
+    /** Project directory for compatibility checks. */
     @TempDir lateinit var root: Path
 
+    /** Verifies binary compatibility of the original disk-backed JVM entry points. */
     @Test fun disk_api_keeps_the_original_jvm_descriptors() {
         val path = Files.writeString(root.resolve("main.ix"), "use <option> def main() {}")
         val string = String::class.java
@@ -32,6 +35,7 @@ class PreludeCompatibilityTest {
         assertFalse(Files.exists(root.resolve(bundled.sourceFile.path)))
     }
 
+    /** Checks legacy native signatures use the parsed prelude. */
     @Test fun legacy_native_signatures_use_the_parsed_prelude() {
         val get = Modules.getExports("std").filterNotNull().single { it.name == "get" }
         val option = get.returnType as AdtType
@@ -39,6 +43,7 @@ class PreludeCompatibilityTest {
         assertSame(PreludeTypes.option, PreludeTypes.option(PrimitiveType.INT).declaration)
     }
 
+    /** Checks that both backends reject reserved entry names before writing output. */
     @Test fun both_backends_reject_reserved_entry_before_writing_any_files() {
         val reserved = "\$stdlib"
         Files.createDirectory(root.resolve(reserved))

@@ -6,6 +6,7 @@ import com.kingmang.ixion.types.ExternalType
 import com.kingmang.ixion.types.ListType
 import com.kingmang.ixion.types.Type
 
+/** JVM class resolved without initialization, or null if unavailable. */
 internal val ExternalType.foundClass: Class<*>?
     get() = try {
         Class.forName(qualifiedName, false, JvmCompatibility::class.java.classLoader)
@@ -13,6 +14,7 @@ internal val ExternalType.foundClass: Class<*>?
         null
     }
 
+/** Checks compatibility at the boundary between Ixion and native JVM signatures. */
 internal object JvmCompatibility {
     /** Null delegates primitive conversions to the language rules. */
     fun accepts(parameter: ExternalType, argument: Type): Boolean? {

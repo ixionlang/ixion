@@ -1,5 +1,6 @@
 use <option>
 
+/** Returns the first integer or zero when safe indexing yields None. */
 pub def firstOrZero(values: int[]): int {
     return option::unwrapOr(values[0], 0)
 }

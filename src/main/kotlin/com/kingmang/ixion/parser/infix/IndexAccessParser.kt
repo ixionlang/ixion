@@ -7,7 +7,9 @@ import com.kingmang.ixion.lexer.TokenType
 import com.kingmang.ixion.parser.Parser
 import com.kingmang.ixion.parser.Precedence
 
+/** Distinguishes indexing from explicit generic arguments after a name. */
 class IndexAccessParser : InfixParselet {
+    /** Reads an index or completes a type application and optional variant qualifier. */
     override fun parse(parser: Parser, left: Expression, token: Token): Expression {
         if (left is IdentifierExpression && parser.isTypeApplication()) {
             val types = parser.remainingTypeArguments()
@@ -23,6 +25,7 @@ class IndexAccessParser : InfixParselet {
         return IndexAccessExpression(left.position, left, right)
     }
 
+    /** Binding power of a bracket suffix. */
     override val precedence: Int
         get() = Precedence.POSTFIX
 }

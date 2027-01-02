@@ -4,8 +4,10 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
+/** Runs Ixion fixtures and compares their output or expected compiler diagnostics. */
 class ExamplesTest {
 
+    /** Compares a list literal with a new list built by appending to an empty one. */
     @Test
     fun simple_list() {
         ixAssert("simple_list.ix", """
@@ -14,6 +16,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Checks the printed representation of nested structures. */
     @Test
     fun struct() {
         ixAssert("struct.ix", """
@@ -21,6 +24,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Checks branch selection for integer and floating-point union values. */
     @Test
     fun adt() {
         ixAssert("adt.ix", """
@@ -29,6 +33,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Verifies the return value of the floating-point case branch. */
     @Test
     fun case() {
         ixAssert("case_test.ix", """
@@ -36,6 +41,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Checks numeric and text results from lambda calls. */
     @Test
     fun lambda() {
         ixAssert("lambda.ix", """
@@ -45,6 +51,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Compares each intermediate result after arithmetic and boolean updates. */
     @Test
     fun compound_assignment() {
         ixAssert("compound_assignment.ix", """
@@ -57,6 +64,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Checks form encoding through a module-qualified HTTP call. */
     @Test
     fun module_qualifier() {
         ixAssert("module_qualifier.ix", """
@@ -64,6 +72,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Verifies case conversion and string equality. */
     @Test
     fun strings_module() {
         ixAssert("strings_test.ix", """
@@ -76,21 +85,25 @@ class ExamplesTest {
         """)
     }
 
+    /** Requires angle brackets around a module path. */
     @Test
     fun specification_use_requires_angle_brackets() {
         ixAssertError("specification_use_invalid.ix", "Expected '<' at the start of using path")
     }
 
+    /** Rejects a public modifier applied to a case expression. */
     @Test
     fun specification_pub_only_wraps_exportable_statements() {
         ixAssertError("specification_pub_invalid.ix", "Expected a type, binding or function declaration after pub.")
     }
 
+    /** Requires a binding name after the type in a case pattern. */
     @Test
     fun specification_case_requires_binding_name() {
         ixAssertError("specification_case_invalid.ix", "A type pattern needs a binding before `=>`.")
     }
 
+    /** Checks that a list of names is printed in order. */
     @Test
     fun string_iteration() {
         ixAssert("string_iteration.ix", """
@@ -100,6 +113,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Checks scalar output from explicitly typed bindings. */
     @Test
     fun typed_variable() {
         ixAssert("typed_variable.ix", """
@@ -111,6 +125,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Accepts an integer initializer for a union containing integers. */
     @Test
     fun typed_union_variable() {
         ixAssert("typed_union_variable.ix", """
@@ -118,11 +133,13 @@ class ExamplesTest {
         """)
     }
 
+    /** Rejects a string assigned to an integer binding. */
     @Test
     fun typed_variable_mismatch() {
         ixAssertError("typed_variable_mismatch.ix", "Error")
     }
 
+    /** Compares output from double literals with and without explicit suffixes. */
     @Test
     fun double_test() {
         ixAssert("double_test.ix", """
@@ -131,6 +148,7 @@ class ExamplesTest {
         """)
     }
 
+    /** Compiles a fixture and compares normalized program output. */
     private fun ixAssert(runPath: String, expected: String) {
         val ixion = Ixion()
         assertDoesNotThrow {
@@ -143,6 +161,7 @@ class ExamplesTest {
         }
     }
 
+    /** Checks that the fixture produces the expected compiler error. */
     private fun ixAssertError(runPath: String, expectedMessage: String) {
         val ixion = Ixion()
         val actual = ixion.getCompiledProgramOutput("/src/test/ixion/$runPath")
@@ -150,6 +169,7 @@ class ExamplesTest {
         assertTrue(actual.contains(expectedMessage), "Expected error message to contain: $expectedMessage, got: $actual")
     }
 
+    /** Normalizes text for output comparison. */
     private fun normalizeString(str: String?): String {
         if (str == null) return ""
         val normalized = str

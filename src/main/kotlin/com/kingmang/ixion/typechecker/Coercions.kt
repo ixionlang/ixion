@@ -8,6 +8,7 @@ import com.kingmang.ixion.types.UnionType
 
 /** Shared decisions for conversions at typed boundaries in both JVM backends. */
 object Coercions {
+    /** Finds the declared alternative corresponding to the unique semantic injection target. */
     fun unionTarget(expected: UnionType, actual: Type): Type {
         val type = expected.identity
         val source = actual.identity

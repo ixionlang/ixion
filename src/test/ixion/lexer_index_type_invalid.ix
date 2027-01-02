@@ -1,5 +1,6 @@
 use <std>
 
+/** Uses a boolean index to trigger an integer index diagnostic. */
 pub def main() {
     let mut source = "abc"
     std::println(source[true])

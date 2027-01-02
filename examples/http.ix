@@ -1,6 +1,7 @@
 use <std>
 use <http>
 
+/** Requests the status and page body from the example site. */
 pub def main() {
     let url = "https://example.com"
     std::println("status: " + http::status("GET", url, ""))

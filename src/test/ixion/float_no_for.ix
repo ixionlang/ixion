@@ -1,5 +1,6 @@
 use <std>
 
+/** Reads a floating-point list element by index. */
 pub def main(){
     let mut list = [1.0, 2.0, 3.0]
     let mut item = list[0]

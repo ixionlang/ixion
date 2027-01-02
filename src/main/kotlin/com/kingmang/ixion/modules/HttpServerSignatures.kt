@@ -8,11 +8,19 @@ import com.kingmang.ixion.types.TupleType
 
 /** The native wire format uses Core data only; no HttpExchange escapes into Ixion. */
 internal object HttpServerSignatures {
+    /** Tuple type for one header or query parameter. */
     val pair = TupleType(listOf(PrimitiveType.STRING, PrimitiveType.STRING))
+
+    /** List type shared by headers and query parameters. */
     val pairs = ListType(pair)
+
+    /** Tuple passed to the native server callback. */
     val request = TupleType(listOf(PrimitiveType.STRING, PrimitiveType.STRING, pairs, pairs, PrimitiveType.STRING))
+
+    /** Tuple expected from the native server callback. */
     val response = TupleType(listOf(PrimitiveType.INT, pairs, PrimitiveType.STRING))
 
+    /** Installs the checked handler and result types on the native declaration. */
     @JvmOverloads
     fun apply(function: DefType, prelude: PreludeBindings = PreludeTypes.defaults) {
         check(function.name == "serve") {

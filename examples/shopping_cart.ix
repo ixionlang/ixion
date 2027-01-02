@@ -1,14 +1,17 @@
 use <std>
 
 // Prices are integer cents, so totals do not need floating-point rounding.
+/** A cart entry with a unit price in cents and a quantity. */
 type Item = struct { name: string, price: int, quantity: int }
 
+/** Sums each item's price times its quantity in integer cents. */
 def total(items: Item[]): int {
     return std::fold(items, 0, lambda (sum, item) {
         return sum + item.price * item.quantity
     })
 }
 
+/** Calculates the total for a sample cart. */
 def main() {
     let cart = [Item("Notebook", 500, 2), Item("Pen", 150, 3), Item("Sticker", 100, 0)]
     let available = std::filter(cart, lambda (item) { return item.quantity > 0 })

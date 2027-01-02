@@ -1,8 +1,10 @@
 use <std>
 
+/** A numeric value that can hold either an integer or a float. */
 type number = int | float
 
 
+/** Distinguishes the integer and floating-point cases of the numeric union. */
 def print_type(num : number): int {
     case num {
         int i => return 20
@@ -10,6 +12,7 @@ def print_type(num : number): int {
     }
 }
 
+/** Exercises a return from inside a typed case branch. */
 pub def main(){
     std::print(print_type(10.0))
 }

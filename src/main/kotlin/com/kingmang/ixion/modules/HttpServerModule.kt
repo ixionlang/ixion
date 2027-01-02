@@ -22,13 +22,22 @@ import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
+/** Connects JVM HTTP exchanges to Ixion handlers using tuples and immutable lists. */
 @Suppress("unused")
 object HttpServerModule {
+    /** Runtime tag for header and query pairs. */
     private val pairTag = TypeTags.constant(HttpServerSignatures.pair)
+
+    /** Runtime tag for the request tuple passed to a handler. */
     private val requestTag = TypeTags.constant(HttpServerSignatures.request)
+
+    /** Allowed characters in a response header name. */
     private val headerName = Regex("[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+    /** Headers controlled by the transport layer. */
     private val managedHeaders = setOf("content-length", "transfer-encoding", "connection")
 
+    /** Starts the blocking server and returns a result describing shutdown or startup failure. */
     @JvmStatic
     fun serve(
         host: String, port: Int, maxBodyBytes: Int, workers: Int,
@@ -93,10 +102,13 @@ object HttpServerModule {
         }
     }
 
+    /** Encodes a server error as an Ixion result. */
     private fun failure(message: String) = PreludeValues.err("unit", message)
 
+    /** Carries an HTTP status for a rejected request. */
     private class BadRequest(val status: Int, message: String) : RuntimeException(message)
 
+    /** Decodes a bounded request, invokes the handler and sends the resulting response. */
     private fun handle(exchange: HttpExchange, maxBodyBytes: Int, handler: IxFunction1<TupleValue, TupleValue>) {
         exchange.use {
             val response = try {
@@ -142,8 +154,10 @@ object HttpServerModule {
         }
     }
 
+    /** Validated status, headers and text ready for transmission. */
     private data class Response(val status: Int, val headers: List<Pair<String, String>>, val body: String)
 
+    /** Checks the handler's tuple and rejects invalid status or header values. */
     private fun validateResponse(value: TupleValue): Response {
         val status = value.fieldAs<Int>(0)
         require(status in 200..599) {
@@ -169,6 +183,7 @@ object HttpServerModule {
         return Response(status, headers, value.fieldAs<String>(2))
     }
 
+    /** Writes UTF-8 response bytes with special handling for HEAD and bodyless statuses. */
     private fun write(exchange: HttpExchange, response: Response) {
         response.headers.forEach { (name, value) ->
             exchange.responseHeaders.add(name, value)
@@ -188,12 +203,14 @@ object HttpServerModule {
         }
     }
 
+    /** Converts name and value pairs into a tagged immutable list. */
     private fun pairs(values: List<Pair<String, String>>) = IxListWrapper(
         values.map {
             TupleValue(pairTag, arrayOf(it.first, it.second))
         }, pairTag
     )
 
+    /** Decodes the raw query into ordered name and value pairs. */
     private fun parseQuery(raw: String?): List<Pair<String, String>> {
         if (raw.isNullOrEmpty()) {
             return emptyList()

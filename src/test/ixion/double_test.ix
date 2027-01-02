@@ -1,5 +1,6 @@
 use <std>
 
+/** Compares double declarations using different literal spellings. */
 pub def main(){
     let mut x: double = 3.14
     std::println(x)

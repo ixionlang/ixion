@@ -1,5 +1,6 @@
 use <std>
 
+/** Assigns a string to an integer binding to exercise the type diagnostic. */
 pub def main(){
     let mut x: int = "hello"
     std::println(x)

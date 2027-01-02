@@ -1,5 +1,6 @@
 use <std>
 
+/** Prints a floating-point list without iterating over it. */
 pub def main(){
     let mut list = [1.0, 2.0, 3.0]
     std::println(list)

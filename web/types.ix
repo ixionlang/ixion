@@ -1,6 +1,9 @@
+/** One HTTP header name and value. */
 pub type Header = struct { name: string, value: string }
+/** A named value from the query string or a route parameter. */
 pub type QueryParam = struct { name: string, value: string }
 
+/** Incoming HTTP data with path parameters populated by the router. */
 pub type Request = struct {
     method: string,
     path: string,
@@ -10,12 +13,14 @@ pub type Request = struct {
     params: QueryParam[],
 }
 
+/** HTTP status, ordered headers and a text body. */
 pub type Response = struct {
     status: int,
     headers: Header[],
     body: string,
 }
 
+/** Listener address, request size limit, worker capacity and shutdown timeout. */
 pub type ServerConfig = struct {
     host: string,
     port: int,
@@ -25,8 +30,10 @@ pub type ServerConfig = struct {
     shutdownSeconds: int,
 }
 
+/** Describes a failure reported by the native HTTP server. */
 pub type ServerError = enum { Failed(message: string) }
 
+/** Uses a one MiB request limit, four workers, a queue of 64 and a two-second shutdown timeout. */
 pub def config(host: string, port: int): ServerConfig {
     return ServerConfig(host, port, 1048576, 4, 64, 2)
 }

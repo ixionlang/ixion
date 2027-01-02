@@ -1,5 +1,6 @@
 package com.kingmang.ixion.lexer
 
+/** Lexical categories for fixed spellings, literals, identifiers and scanner sentinels. */
 enum class TokenType(
     val representation: String? = null,
     val isKeyword: Boolean = false
@@ -81,12 +82,15 @@ enum class TokenType(
     EOF;
 
     companion object {
+        /** Lookup table for tokens with a fixed representation. */
         private val matcher = entries.mapNotNull { token ->
             token.representation?.let { it to token }
         }.toMap()
 
+        /** Returns the token kind for a fixed spelling, or null if unknown. */
         fun find(representation: String?): TokenType? = matcher[representation]
 
+        /** Checks whether the given spelling denotes a reserved keyword. */
         fun isKeyword(str: String?): Boolean = find(str)?.isKeyword == true
     }
 }

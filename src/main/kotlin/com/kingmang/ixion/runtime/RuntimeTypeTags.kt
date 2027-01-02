@@ -1,6 +1,8 @@
 package com.kingmang.ixion.runtime
 
+/** Constructs canonical runtime encodings for compound types. */
 object RuntimeTypeTags {
+    /** Normalizes union tags so equivalent alternatives share one representation. */
     @JvmStatic
     fun union(types: Array<String>): String {
         fun alternatives(value: String): List<String> {

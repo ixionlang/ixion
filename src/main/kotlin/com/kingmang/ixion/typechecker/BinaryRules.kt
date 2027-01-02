@@ -5,12 +5,15 @@ import com.kingmang.ixion.types.PrimitiveType
 import com.kingmang.ixion.types.PrimitiveType.*
 import com.kingmang.ixion.types.TypeRelations
 
+/** Defines primitive operand compatibility and result types for binary expressions. */
 internal object BinaryRules {
+    /** Selects the wider of two numeric primitive types. */
     fun promote(left: PrimitiveType, right: PrimitiveType): PrimitiveType {
         require(left.isNumeric && right.isNumeric)
         return if (TypeRelations.canWiden(left, right)) left else right
     }
 
+    /** Returns the operator's result type or null for unsupported operands. */
     fun result(operator: TokenType, left: PrimitiveType, right: PrimitiveType): PrimitiveType? {
         if (left == ANY || right == ANY || left == UNIT || right == UNIT || left == NEVER || right == NEVER) return null
 
